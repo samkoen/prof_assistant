@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Box, Button, LinearProgress, Typography } from "@mui/material";
+import { Alert, Box, Button, LinearProgress, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import RefreshIcon from "@mui/icons-material/Refresh";
@@ -42,6 +42,8 @@ import { TEACHER_AI_PRODUCT } from "../utils/aiCredits";
 import { useRefreshBalanceAfterGeneration } from "../hooks/useRefreshBalanceAfterGeneration";
 import { he } from "../i18n/he";
 import Spinner from "./ui/Spinner";
+import GeminiStructurePreview from "./exams/ai/GeminiStructurePreview";
+import { REPRODUCE_SERIES, questionNumbers } from "../utils/geminiStructure";
 
 interface ExamEditorGeminiGenerationSectionProps {
   examId: number;
@@ -79,14 +81,24 @@ export default function ExamEditorGeminiGenerationSection({
   const [previewData, setPreviewData] = useState<GeminiGenerationPreview | null>(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [resolutions, setResolutions] = useState<CheckResolutions>({});
+  // Mode « reproduire l'examen du fichier » : pas de séries, le fichier dicte questions et structure.
+  const [reproduce, setReproduce] = useState(false);
   const { openFromError, dialog: creditsDialog } = useAiCreditsPaywall();
 
   useRefreshBalanceAfterGeneration(generating);
 
   const editable = exam.is_editable;
-  const allSeriesValid = seriesList.every(
-    (s) => s.instructions.trim().length > 0 && s.questionCount >= 1 && s.questionTypes.length > 0,
-  );
+  const allSeriesValid = reproduce
+    ? sources.length > 0
+    : seriesList.every(
+        (s) => s.instructions.trim().length > 0 && s.questionCount >= 1 && s.questionTypes.length > 0,
+      );
+  const requestBody = () =>
+    JSON.stringify({
+      series: reproduce ? REPRODUCE_SERIES : seriesListToApiPayload(seriesList),
+      source_ids: sources.map((s) => s.id),
+      reproduce,
+    });
 
   const rawText = session?.raw_text ?? null;
   const generationComplete = session?.generation_progress?.complete ?? true;
@@ -114,6 +126,7 @@ export default function ExamEditorGeminiGenerationSection({
 
   const instructionTexts = previewData?.instructions ?? seriesList.map((s) => s.instructions.trim());
   const topicMismatch =
+    !session?.reproduce &&
     !!rawText &&
     parsedQuestions.length > 0 &&
     isLowTopicOverlap(instructionTexts, parsedQuestions.map((q) => q.text));
@@ -253,10 +266,7 @@ export default function ExamEditorGeminiGenerationSection({
         `/api/exams/${examId}/gemini-sessions/preview`,
         {
           method: "POST",
-          body: JSON.stringify({
-            series: seriesListToApiPayload(seriesList),
-            source_ids: sources.map((s) => s.id),
-          }),
+          body: requestBody(),
         },
       );
       setPreviewData(preview);
@@ -283,10 +293,7 @@ export default function ExamEditorGeminiGenerationSection({
       }
       const created = await api<GeminiGenerationSession>(`/api/exams/${examId}/gemini-sessions`, {
         method: "POST",
-        body: JSON.stringify({
-          series: seriesListToApiPayload(seriesList),
-          source_ids: sources.map((s) => s.id),
-        }),
+        body: requestBody(),
       });
       setSession(created);
       if (created.generation_progress && !created.generation_progress.complete) {
@@ -332,6 +339,7 @@ export default function ExamEditorGeminiGenerationSection({
           method: "POST",
           body: JSON.stringify({
             questions: toImportPayload(applyResolutions(parseResult.questions, answerChecks, resolutions)),
+            q_nums: questionNumbers(parseResult.questions),
             questions_language: questionsLanguage,
           }),
         },
@@ -375,6 +383,26 @@ export default function ExamEditorGeminiGenerationSection({
         </Alert>
       )}
       {showRequestForm && (
+        <Box sx={{ mb: 2 }}>
+          <ToggleButtonGroup
+            exclusive
+            size="small"
+            color="primary"
+            value={reproduce ? "reproduce" : "create"}
+            onChange={(_, value) => value && setReproduce(value === "reproduce")}
+            disabled={!editable || generating || autoFixing}
+          >
+            <ToggleButton value="create">{he.geminiModeCreate}</ToggleButton>
+            <ToggleButton value="reproduce">{he.geminiModeReproduce}</ToggleButton>
+          </ToggleButtonGroup>
+          {reproduce && (
+            <Alert severity="info" sx={{ mt: 1.5 }}>
+              <Typography variant="body2" sx={hebrewAlignRightSx}>{he.geminiReproduceHint}</Typography>
+            </Alert>
+          )}
+        </Box>
+      )}
+      {showRequestForm && (
         <ExamGeminiSourcesPanel
           examId={examId}
           disabled={!editable || generating || autoFixing}
@@ -382,12 +410,13 @@ export default function ExamEditorGeminiGenerationSection({
           onError={onError}
         />
       )}
-      {showRequestForm && (
+      {showRequestForm && !reproduce && (
         <Typography variant="h6" fontWeight={700} sx={{ mb: 1.5, ...hebrewAlignRightSx }}>
           {he.geminiBriefRequestTitle}
         </Typography>
       )}
       {showRequestForm &&
+        !reproduce &&
         seriesList.map((series, index) => (
           <GeminiQuestionSeriesCard
             key={series.id}
@@ -402,22 +431,26 @@ export default function ExamEditorGeminiGenerationSection({
       {showRequestForm && (
         <>
           <Box sx={{ ...hebrewActionsBarRtlSx, mb: 2 }}>
-            <Button
-              variant="outlined"
-              size="small"
-              startIcon={<AddIcon />}
-              onClick={addSeries}
-              disabled={!editable || generating || autoFixing}
-            >
-              {he.geminiAddSeries}
-            </Button>
+            {!reproduce && (
+              <Button
+                variant="outlined"
+                size="small"
+                startIcon={<AddIcon />}
+                onClick={addSeries}
+                disabled={!editable || generating || autoFixing}
+              >
+                {he.geminiAddSeries}
+              </Button>
+            )}
             <DisabledActionTooltip
               disabled={!editable || !allSeriesValid || generating || autoFixing || loadingPreview}
               disabledReason={
                 !editable
                   ? he.examNotEditable
                   : !allSeriesValid
-                    ? he.geminiSeriesIncomplete
+                    ? reproduce
+                      ? he.geminiReproduceNeedsFile
+                      : he.geminiSeriesIncomplete
                     : undefined
               }
             >
@@ -433,11 +466,15 @@ export default function ExamEditorGeminiGenerationSection({
                 onClick={requestPreview}
                 disabled={loadingPreview || generating}
               >
-                {loadingPreview ? he.geminiPreviewLoading : he.geminiGenerateQuestions}
+                {loadingPreview
+                  ? he.geminiPreviewLoading
+                  : reproduce
+                    ? he.geminiReproduceButton
+                    : he.geminiGenerateQuestions}
               </Button>
             </DisabledActionTooltip>
           </Box>
-          <GeminiRequestSummary summary={summarizeRequest(seriesList, sources)} />
+          {!reproduce && <GeminiRequestSummary summary={summarizeRequest(seriesList, sources)} />}
         </>
       )}
 
@@ -588,6 +625,9 @@ export default function ExamEditorGeminiGenerationSection({
 
       {showFullPreview && session && (
         <>
+          {session.structure && (
+            <GeminiStructurePreview structure={session.structure} questions={parsedQuestions} />
+          )}
           <GeminiGeneratedQuestionsPreview
             questions={parsedQuestions}
             accepting={accepting}

@@ -13,9 +13,10 @@ from app.models.exam_gemini_generation import (
     ExamGeminiSessionStatus,
 )
 from app.models.user import User
-from app.schemas.exam import QuestionsImportRequest
 from app.schemas.gemini_questions import (
     GeminiAnswerCheck,
+    GeminiExamStructure,
+    GeminiSessionAcceptRequest,
     GeminiGenerationProgress,
     GeminiSeriesInput,
     GeminiSessionMessageResponse,
@@ -42,6 +43,8 @@ from app.services.gemini_batch_runner import (
     run_generation_batch,
 )
 from app.services.ai_tutor_notes import match_notes, notes_by_stem
+from app.services.gemini_reproduce_prompt import REPRODUCE_REFINE_NOTE
+from app.services.gemini_reproduce_runner import apply_structure
 from app.services.qcm_solutions import strip_solutions
 from app.services.gemini_debug_email import (
     last_user_prompt_before_model,
@@ -99,7 +102,14 @@ def _session_to_response(
         generation_progress=GeminiGenerationProgress(**progress),
         generation_warnings=list(params.get("generation_warnings") or []),
         answer_checks=_answer_checks(params),
+        reproduce=bool(params.get("reproduce")),
+        structure=_structure(params),
     )
+
+
+def _structure(params: dict) -> GeminiExamStructure | None:
+    raw = params.get("structure")
+    return GeminiExamStructure.model_validate(raw) if raw else None
 
 
 def _answer_checks(params: dict) -> list[GeminiAnswerCheck]:
@@ -180,7 +190,7 @@ async def _append_refine_exchange(
     clean, solutions = strip_solutions(raw)
     mark_manual_refine(session, clean)
     await refresh_answer_checks(session, solutions)
-    return clean
+    return session.last_raw_text or clean
 
 
 def _generation_product(user: User) -> str:
@@ -204,15 +214,19 @@ async def create_generation_session(
     series: list[GeminiSeriesInput],
     db: AsyncSession,
     source_ids: list[int] | None = None,
+    *,
+    reproduce: bool = False,
 ) -> GeminiSessionResponse:
     if await exam_has_active_sessions(exam.id, db):
         raise HTTPException(status_code=400, detail="לא ניתן לערוך מבחן פעיל")
-    await _abandon_active_sessions(exam.id, user.id, db)
     ids = source_ids or []
+    if reproduce and not ids:
+        raise HTTPException(status_code=400, detail="יש לצרף את קובץ המבחן לשחזור")
+    await _abandon_active_sessions(exam.id, user.id, db)
     session = ExamGeminiGenerationSession(
         exam_id=exam.id,
         teacher_id=user.id,
-        initial_params=init_batch_params(series, ids),
+        initial_params=init_batch_params(series, ids, reproduce=reproduce),
     )
     db.add(session)
     await db.flush()
@@ -258,6 +272,8 @@ async def refine_generation_session(
     if user_turns >= MAX_REFINE_TURNS:
         raise HTTPException(status_code=400, detail="הגעתם למספר המקסימלי של בקשות עדכון")
     refine_text = build_refine_user_message(message, _series_from_session(session))
+    if (session.initial_params or {}).get("structure"):
+        refine_text = f"{refine_text}\n{REPRODUCE_REFINE_NOTE}"
     async with bill_ai(user, _generation_product(user), session.id):
         await _append_refine_exchange(session, refine_text, db)
     await db.commit()
@@ -322,7 +338,7 @@ async def report_gemini_parse_error(
 async def accept_generation_session(
     session_id: int,
     user: User,
-    import_body: QuestionsImportRequest,
+    import_body: GeminiSessionAcceptRequest,
     db: AsyncSession,
 ) -> int:
     session = await _load_owned_session(session_id, user, db)
@@ -343,7 +359,15 @@ async def accept_generation_session(
         validate_question_body(q, i)
     shuffle_generated_questions(import_body.questions)
     notes = notes_by_stem(session.initial_params or {})
+    section_ids = await apply_structure(
+        exam,
+        (session.initial_params or {}).get("structure"),
+        import_body.q_nums,
+        len(import_body.questions),
+        db,
+    )
     for i, q in enumerate(import_body.questions):
+        q.section_id = section_ids[i]
         saved = await persist_question(exam.id, q, start_idx + i, db)
         saved.ai_notes = match_notes(q.text, notes)
     session.status = ExamGeminiSessionStatus.ACCEPTED

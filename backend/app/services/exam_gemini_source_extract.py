@@ -5,6 +5,7 @@ from pathlib import Path
 from fastapi import HTTPException
 
 from app.config import settings
+from app.services.docx_text import docx_to_text
 from app.services.gemini_text_cleanup import clean_gemini_source_text
 from app.services.spreadsheet_text import spreadsheet_to_text
 
@@ -43,6 +44,8 @@ def extract_text_from_bytes(data: bytes, suffix: str) -> str:
         return _extract_pdf(data)
     if suffix in _SHEET_SUFFIXES:
         return spreadsheet_to_text(data)
+    if suffix == ".docx":
+        return docx_to_text(data)
     if suffix in _TEXT_SUFFIXES:
         return data.decode("utf-8", errors="replace")
     return ""

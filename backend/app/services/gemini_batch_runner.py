@@ -23,6 +23,7 @@ from app.services.gemini_batch_plan import (
     total_questions,
 )
 from app.services.gemini_batch_prompt import build_batch_generation_prompt
+from app.services.gemini_exam_structure import extract_structure, structure_after_refine
 from app.services.gemini_qcm_batch import (
     BatchValidationResult,
     merge_accumulated_raw,
@@ -182,6 +183,11 @@ async def run_generation_batch(
     completed = int(params.get("completed_batches") or 0)
     if completed >= len(plan):
         raise HTTPException(status_code=400, detail="כל הקבוצות כבר נוצרו")
+    if params.get("reproduce"):
+        from app.services.gemini_reproduce_runner import run_reproduce
+
+        await run_reproduce(session, exam, db)
+        return
     batch = plan[completed]
     sources = await load_sources_package(session.exam_id, session.teacher_id, params.get("source_ids") or [], db)
     accumulated = str(params.get("accumulated_raw") or "")
@@ -272,9 +278,14 @@ async def refresh_answer_checks(session: ExamGeminiGenerationSession, solutions:
 def init_batch_params(
     series: list[GeminiSeriesInput],
     source_ids: list[int],
+    *,
+    reproduce: bool = False,
 ) -> dict:
-    plan = build_batch_plan(series)
+    # Reproduction d'un fichier : une seule requête, le nombre de questions vient du fichier.
+    plan = [GeminiBatchSlice(from_q=1, count=1)] if reproduce else build_batch_plan(series)
     return {
+        "reproduce": reproduce,
+        "structure": None,
         "series": [s.model_dump() for s in series],
         "source_ids": source_ids,
         "batch_plan": plan_to_params(plan),
@@ -290,6 +301,12 @@ def init_batch_params(
 def mark_manual_refine(session: ExamGeminiGenerationSession, raw: str) -> None:
     params = _params(session)
     plan = _batch_plan(params)
+    # Le modèle peut réécrire les blocs EXAM / SECTION : ils vont dans la structure, pas dans le brut.
+    raw, structure = extract_structure(raw)
+    if structure is None:
+        # Sans ces blocs, l'ancienne répartition ne vaut que si les numéros de question sont inchangés.
+        structure = structure_after_refine(params.get("structure"), str(params.get("accumulated_raw") or ""), raw)
+    params["structure"] = structure
     params["accumulated_raw"] = raw
     params["completed_batches"] = len(plan)
     params["manual_refine"] = True

@@ -3,6 +3,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 from app.models.enums import QuestionType
+from app.schemas.exam import QuestionsImportRequest
 
 GeminiSeriesLevel = Literal["easy", "medium", "hard"]
 GeminiSeriesLanguage = Literal["he", "fr", "en", "ru"]
@@ -52,6 +53,8 @@ class GeminiSourceUpdate(BaseModel):
 class GeminiSessionCreateRequest(BaseModel):
     series: list[GeminiSeriesInput] = Field(min_length=1, max_length=20)
     source_ids: list[int] = Field(default_factory=list, max_length=10)
+    # Reproduire l'examen du fichier joint tel quel (questions, parties, consignes) au lieu d'en créer.
+    reproduce: bool = False
 
 
 class GeminiSourcePreviewItem(BaseModel):
@@ -66,6 +69,7 @@ class GeminiSourcePreviewItem(BaseModel):
 class GeminiGenerationPreviewRequest(BaseModel):
     series: list[GeminiSeriesInput] = Field(min_length=1, max_length=20)
     source_ids: list[int] = Field(default_factory=list, max_length=10)
+    reproduce: bool = False
 
 
 class GeminiGenerationPreviewResponse(BaseModel):
@@ -109,6 +113,23 @@ class GeminiAnswerCheck(BaseModel):
     computed: bool = False
 
 
+class GeminiStructureSection(BaseModel):
+    title: str = ""
+    instructions: str = ""
+    # None = répondre à toutes les questions de la partie ; N = N questions au choix.
+    required_count: int | None = None
+    q_nums: list[int] = Field(default_factory=list)
+
+
+class GeminiExamStructure(BaseModel):
+    """Structure lue dans l'examen reproduit : consigne générale, parties, plafond, durée."""
+
+    instructions: str = ""
+    score_cap: float | None = None
+    duration_minutes: int | None = None
+    sections: list[GeminiStructureSection] = Field(default_factory=list)
+
+
 class GeminiSessionResponse(BaseModel):
     id: int
     exam_id: int
@@ -118,6 +139,13 @@ class GeminiSessionResponse(BaseModel):
     generation_progress: GeminiGenerationProgress | None = None
     generation_warnings: list[str] = Field(default_factory=list)
     answer_checks: list[GeminiAnswerCheck] = Field(default_factory=list)
+    reproduce: bool = False
+    structure: GeminiExamStructure | None = None
+
+
+class GeminiSessionAcceptRequest(QuestionsImportRequest):
+    # Numéro « Q<n> » de chaque question importée (même ordre) : rattache chaque question à sa partie.
+    q_nums: list[int | None] | None = None
 
 
 class GeminiSessionAcceptResponse(BaseModel):

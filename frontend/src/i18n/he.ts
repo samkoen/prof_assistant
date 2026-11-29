@@ -342,6 +342,15 @@ export const he = {
   geminiGenerateIntro:
     "הוסיפו קבצים (לא חובה), כתבו מה ליצור — ואשרו את השאלות לפני שהן נכנסות למטלה.",
   geminiSourcesTitle: "מקורות",
+  geminiModeCreate: "יצירת שאלות חדשות",
+  geminiModeReproduce: "שחזור מבחן מקובץ",
+  geminiReproduceHint:
+    "העלו את קובץ המבחן (Word, PDF או תמונה). ה-AI יעתיק את השאלות כלשונן — כולל הניקוד, חלקי המבחן, ההוראות והכלל «יש לענות על N מתוך M».",
+  geminiReproduceNeedsFile: "יש להעלות את קובץ המבחן לשחזור",
+  geminiReproduceButton: "שחזור המבחן מהקובץ",
+  geminiStructureTitle: "מבנה המבחן והוראות",
+  geminiStructureHint: "המבנה זוהה מהקובץ ויוחל על המטלה עם אישור השאלות. אפשר לערוך אותו אחר כך בעורך המטלה.",
+  geminiStructureDuration: (minutes: number) => `משך המבחן: ${minutes} דקות`,
   geminiSourcesIntro:
     "קובץ קורס — בסיס למה שהתלמיד למד (תוכן השאלות). קובץ תרגילים — דוגמאות לשאלות (סגנון, מבנה ורמה). ניתן לסמן את שני השימושים לכל קובץ.",
   geminiSourcesPrivacy: "תוכן הקבצים נשלח ל-AI לעיבוד בלבד.",

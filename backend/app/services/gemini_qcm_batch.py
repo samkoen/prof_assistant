@@ -139,6 +139,23 @@ def validate_batch_raw(
     )
 
 
+def validate_reproduced_raw(raw: str) -> BatchValidationResult:
+    """Examen reproduit depuis un fichier : nombre de questions libre, numérotation Q1…Qn exigée."""
+    blocks = split_qcm_blocks(raw)
+    if not blocks:
+        raise HTTPException(status_code=502, detail="המודל לא החזיר שאלות")
+    stems: list[str] = []
+    for idx, block in enumerate(blocks):
+        _validate_block_header(block, idx + 1, idx)
+        stems.append(_validate_block_stem(block, idx + 1, [], [], []))
+    return BatchValidationResult(
+        normalized_raw=_join_blocks(blocks),
+        stems=stems,
+        accepted_count=len(blocks),
+        warnings=[],
+    )
+
+
 def merge_accumulated_raw(accumulated: str, batch_raw: str) -> str:
     blocks = split_qcm_blocks(batch_raw)
     if not blocks:
