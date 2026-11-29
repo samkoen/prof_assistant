@@ -69,9 +69,9 @@ export const hebrewTextFieldOverrides: Components<Theme> = {
   },
   MuiTextField: {
     defaultProps: {
-      slotProps: {
-        htmlInput: { dir: "rtl" },
-      },
+      // `inputProps`, pas `slotProps.htmlInput` : TextField réécrit htmlInput
+      // avec slotProps après coup et efface la ref de l'Autocomplete (page blanche au clic sur la flèche).
+      inputProps: { dir: "rtl" },
     },
     styleOverrides: {
       root: ({ theme }) => ({

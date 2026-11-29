@@ -1,8 +1,7 @@
 import { useState } from "react";
-import { Autocomplete, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, TextField, ThemeProvider, Typography } from "@mui/material";
+import { Autocomplete, Button, Dialog, DialogActions, DialogContent, DialogTitle, TextField, Typography } from "@mui/material";
 import type { StudentAccount } from "../../api/client";
 import { he } from "../../i18n/he";
-import { ltrTheme } from "../../theme";
 
 type AddStudentDialogProps = {
   open: boolean;
@@ -23,23 +22,22 @@ function StudentPicker({
   onSelect: (student: StudentAccount | null) => void;
 }) {
   return (
-    <ThemeProvider theme={ltrTheme}>
-      <Box dir="rtl">
-        <Autocomplete
-          fullWidth
-          openOnFocus
-          disablePortal
-          options={candidates}
-          value={selected}
-          onChange={(_, value) => onSelect(value)}
-          getOptionLabel={label}
-          isOptionEqualToValue={(a, b) => a.id === b.id}
-          noOptionsText={he.noStudents}
-          slotProps={{ popper: { sx: { zIndex: (theme) => theme.zIndex.modal + 1 } }, listbox: { sx: { direction: "rtl", textAlign: "right" } } }}
-          renderInput={(params) => <TextField {...params} label={he.selectStudent} autoFocus />}
-        />
-      </Box>
-    </ThemeProvider>
+    <Autocomplete
+      fullWidth
+      openOnFocus
+      options={candidates}
+      value={selected}
+      onChange={(_, value) => onSelect(value)}
+      getOptionLabel={label}
+      isOptionEqualToValue={(a, b) => a.id === b.id}
+      noOptionsText={he.noStudents}
+      slotProps={{
+        // Menu sur document.body, au-dessus du Dialog. disablePortal fait boucler Popper (page blanche).
+        popper: { sx: { zIndex: (theme) => theme.zIndex.modal + 1 } },
+        listbox: { sx: { direction: "rtl", textAlign: "right" } },
+      }}
+      renderInput={(params) => <TextField {...params} label={he.selectStudent} autoFocus />}
+    />
   );
 }
 
@@ -60,16 +58,9 @@ export default function AddStudentDialog({ open, candidates, onClose, onAdd }: A
   };
 
   return (
-    <Dialog
-      open={open}
-      onClose={saving ? undefined : onClose}
-      fullWidth
-      maxWidth="sm"
-      dir="rtl"
-      slotProps={{ paper: { sx: { overflow: "visible !important" } } }}
-    >
+    <Dialog open={open} onClose={saving ? undefined : onClose} fullWidth maxWidth="sm" dir="rtl">
       <DialogTitle>{he.addStudentToCourse}</DialogTitle>
-      <DialogContent sx={{ overflow: "visible", overflowY: "visible", pt: "8px !important" }}>
+      <DialogContent sx={{ pt: "8px !important" }}>
         {candidates.length === 0 ? (
           <Typography color="text.secondary">{he.noStudents}</Typography>
         ) : (
