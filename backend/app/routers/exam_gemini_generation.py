@@ -5,11 +5,11 @@ from app.database import get_db
 from app.dependencies import require_roles
 from app.models.enums import UserRole
 from app.models.user import User
-from app.schemas.exam import QuestionsImportRequest
 from app.schemas.gemini_questions import (
     GeminiGenerationPreviewRequest,
     GeminiGenerationPreviewResponse,
     GeminiParseErrorReportRequest,
+    GeminiSessionAcceptRequest,
     GeminiSessionAcceptResponse,
     GeminiSessionCreateRequest,
     GeminiSessionRefineRequest,
@@ -42,7 +42,9 @@ async def preview_gemini_generation(
     user: User = Depends(require_roles(UserRole.TEACHER, UserRole.ADMIN, UserRole.STUDENT)),
 ):
     exam = await _get_teacher_exam(exam_id, user, db)
-    return await preview_generation_context(exam, user, body.series, body.source_ids, db)
+    return await preview_generation_context(
+        exam, user, body.series, body.source_ids, db, reproduce=body.reproduce
+    )
 
 
 @router.post("/exams/{exam_id}/gemini-sessions", response_model=GeminiSessionResponse)
@@ -53,7 +55,9 @@ async def start_gemini_session(
     user: User = Depends(require_roles(UserRole.TEACHER, UserRole.ADMIN, UserRole.STUDENT)),
 ):
     exam = await _get_teacher_exam(exam_id, user, db)
-    return await create_generation_session(exam, user, body.series, db, body.source_ids)
+    return await create_generation_session(
+        exam, user, body.series, db, body.source_ids, reproduce=body.reproduce
+    )
 
 
 @router.get("/exams/{exam_id}/gemini-sessions/active", response_model=GeminiSessionResponse | None)
@@ -119,7 +123,7 @@ async def report_gemini_parse_error_route(
 @router.post("/gemini-sessions/{session_id}/accept", response_model=GeminiSessionAcceptResponse)
 async def accept_gemini_session(
     session_id: int,
-    body: QuestionsImportRequest,
+    body: GeminiSessionAcceptRequest,
     db: AsyncSession = Depends(get_db),
     user: User = Depends(require_roles(UserRole.TEACHER, UserRole.ADMIN, UserRole.STUDENT)),
 ):

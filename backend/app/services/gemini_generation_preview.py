@@ -79,14 +79,47 @@ def _build_summary_prompt(
     )
 
 
+REPRODUCE_INSTRUCTION = "שחזור המבחן מהקובץ כפי שהוא: כל השאלות, הניקוד, החלקים וההוראות"
+
+
+async def _estimate(user: User, series: list[GeminiSeriesInput], db: AsyncSession):
+    config = await get_billing_config(db)
+    free = role_name(user) == "admin" or not config.payment_enabled
+    return estimate_generation(series, config.calls_per_teacher_credit, free=free)
+
+
+async def _preview_reproduce(
+    exam: Exam, user: User, series: list[GeminiSeriesInput], ids: list[int], db: AsyncSession
+) -> GeminiGenerationPreviewResponse:
+    """Reproduction d'un fichier : rien à interpréter, donc pas d'appel IA pour le résumé."""
+    sources = await load_sources_for_generation(exam.id, user.id, ids, db, with_files=False)
+    if not sources:
+        raise HTTPException(status_code=400, detail="יש לצרף את קובץ המבחן לשחזור")
+    names = ", ".join(s.original_filename for s in sources)
+    estimate = await _estimate(user, series[:1], db)
+    return GeminiGenerationPreviewResponse(
+        instructions=[REPRODUCE_INSTRUCTION],
+        total_questions=0,
+        sources=[_source_preview_item(s) for s in sources],
+        ai_summary=f"המבחן ישוחזר מהקובץ {names} — השאלות יועתקו כלשונן, עם החלקים, הניקוד וההוראות.",
+        estimated_credits=estimate.credits,
+        max_credits=estimate.max_credits,
+        calls_per_credit=estimate.calls_per_credit,
+    )
+
+
 async def preview_generation_context(
     exam: Exam,
     user: User,
     series: list[GeminiSeriesInput],
     source_ids: list[int],
     db: AsyncSession,
+    *,
+    reproduce: bool = False,
 ) -> GeminiGenerationPreviewResponse:
     ids = source_ids or []
+    if reproduce:
+        return await _preview_reproduce(exam, user, series, ids, db)
     sources = await load_sources_for_generation(exam.id, user.id, ids, db, with_files=False)
     instructions = _instructions_from_series(series)
     preview_sources = [_source_preview_item(s) for s in sources]
@@ -99,9 +132,7 @@ async def preview_generation_context(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     if not ai_summary:
         ai_summary = f"נושא מובן: {instructions[0][:80]}… · מקורות: {'ללא' if not preview_sources else str(len(preview_sources))} · {total} שאלות"
-    config = await get_billing_config(db)
-    free = role_name(user) == "admin" or not config.payment_enabled
-    estimate = estimate_generation(series, config.calls_per_teacher_credit, free=free)
+    estimate = await _estimate(user, series, db)
     return GeminiGenerationPreviewResponse(
         instructions=instructions,
         total_questions=total,

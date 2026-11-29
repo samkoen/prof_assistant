@@ -101,7 +101,8 @@ class Settings(BaseSettings):
     gemini_model_student: str = "gemini-2.5-flash-lite"
     gemini_temperature: float = 0.3
     gemini_max_output_tokens: int = 2048
-    gemini_generation_max_output_tokens: int = 8192
+    # Plafond seulement : reproduire un examen entier (texte + solutions) dépasse 8192 tokens.
+    gemini_generation_max_output_tokens: int = 32768
     gemini_thinking_budget: int = 0
     # Double vérification des réponses générées (résolution indépendante, sans voir la clé).
     answer_check_enabled: bool = True

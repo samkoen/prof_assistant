@@ -143,3 +143,15 @@ def build_sources_package(sources: list[ExamGeminiSource]) -> SourcesPackage:
     body = "\n\n---\n\n".join(sections)
     block = render_prompt(get_prompt_body("generation.sources_intro"), {"body": body})
     return SourcesPackage(block, list(attached.values()))
+
+
+def build_reproduce_package(sources: list[ExamGeminiSource]) -> SourcesPackage:
+    """Examen à reproduire tel quel : le fichier joint (ou son texte), sans rôle « style / contenu »."""
+    if not sources:
+        return SourcesPackage("", [])
+    attached = select_attachments(sources)
+    sections = [
+        f"### Source exam: {src.original_filename}\n{_body_for_source(src, attached=src.id in attached)}"
+        for src in sources
+    ]
+    return SourcesPackage("\n\n---\n\n".join(sections), list(attached.values()))

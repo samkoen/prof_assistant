@@ -58,6 +58,25 @@ export interface GeminiGenerationSession {
   generation_progress?: GeminiGenerationProgress | null;
   generation_warnings?: string[];
   answer_checks?: GeminiAnswerCheck[];
+  /** L'examen du fichier est reproduit tel quel (pas de création de nouvelles questions). */
+  reproduce?: boolean;
+  structure?: GeminiExamStructure | null;
+}
+
+export interface GeminiStructureSection {
+  title: string;
+  instructions: string;
+  /** null = répondre à toutes les questions ; N = N questions au choix. */
+  required_count: number | null;
+  q_nums: number[];
+}
+
+/** Structure lue dans l'examen reproduit : consigne, parties, plafond de note, durée. */
+export interface GeminiExamStructure {
+  instructions: string;
+  score_cap: number | null;
+  duration_minutes: number | null;
+  sections: GeminiStructureSection[];
 }
 
 /** Double vérification d'une question à choix (résolution indépendante par l'AI). */

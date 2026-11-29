@@ -4,6 +4,7 @@ import base64
 import mimetypes
 from dataclasses import dataclass
 
+from app.services.docx_text import docx_to_text
 from app.services.spreadsheet_text import spreadsheet_to_text
 
 _XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -56,14 +57,25 @@ class AiAttachment:
 _SPREADSHEET_SUFFIXES = {".xlsx", ".xlsm"}
 
 
+# Formats bureautiques que Gemini refuse en fichier brut (erreur 500 « internal error »).
+_UNREADABLE_MIME_PREFIXES = ("application/vnd.", "application/msword", "application/octet-stream")
+
+
+def _as_plain_text(text: str) -> tuple[bytes, str] | None:
+    return (text.encode("utf-8"), "text/plain") if text.strip() else None
+
+
 def gemini_inline_payload(data: bytes, suffix: str) -> tuple[bytes, str] | None:
-    """Octets envoyés à Gemini. Un xlsx brut provoque un 500 : on envoie la grille texte."""
-    if suffix.lower() in _SPREADSHEET_SUFFIXES:
-        text = spreadsheet_to_text(data)
-        if not text.strip():
-            return None
-        return text.encode("utf-8"), "text/plain"
-    return data, mime_type_for_suffix(suffix)
+    """Octets envoyés à Gemini. Un xlsx ou un docx brut provoque un 500 : on envoie leur texte."""
+    key = suffix.lower()
+    if key in _SPREADSHEET_SUFFIXES:
+        return _as_plain_text(spreadsheet_to_text(data))
+    if key == ".docx":
+        return _as_plain_text(docx_to_text(data))
+    mime = mime_type_for_suffix(suffix)
+    if mime.startswith(_UNREADABLE_MIME_PREFIXES):
+        return None
+    return data, mime
 
 
 def mime_type_for_suffix(suffix: str) -> str:
