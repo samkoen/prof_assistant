@@ -43,6 +43,7 @@ from app.services.gemini_batch_runner import (
     run_generation_batch,
 )
 from app.services.ai_tutor_notes import match_notes, notes_by_stem
+from app.services.gemini_reproduce_prompt import REPRODUCE_REFINE_NOTE
 from app.services.gemini_reproduce_runner import apply_structure
 from app.services.qcm_solutions import strip_solutions
 from app.services.gemini_debug_email import (
@@ -271,6 +272,8 @@ async def refine_generation_session(
     if user_turns >= MAX_REFINE_TURNS:
         raise HTTPException(status_code=400, detail="הגעתם למספר המקסימלי של בקשות עדכון")
     refine_text = build_refine_user_message(message, _series_from_session(session))
+    if (session.initial_params or {}).get("structure"):
+        refine_text = f"{refine_text}\n{REPRODUCE_REFINE_NOTE}"
     async with bill_ai(user, _generation_product(user), session.id):
         await _append_refine_exchange(session, refine_text, db)
     await db.commit()

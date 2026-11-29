@@ -5,13 +5,15 @@ import logging
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.exam import Exam, ExamSection
+from sqlalchemy import func, select
+
+from app.models.exam import Exam, ExamSection, Question
 from app.models.exam_gemini_generation import ExamGeminiGenerationSession
 from app.schemas.exam import ExamSectionBody
 from app.services.exam_gemini_source_service import load_sources_for_generation
-from app.services.exam_sections import add_section
+from app.services.exam_sections import add_section, list_sections
 from app.services.gemini_batch_plan import GeminiBatchSlice, plan_to_params
-from app.services.gemini_exam_structure import extract_structure
+from app.services.gemini_exam_structure import extract_structure, render_with_structure
 from app.services.gemini_qcm_batch import (
     BatchValidationResult,
     merge_accumulated_raw,
@@ -76,7 +78,8 @@ async def run_reproduce(session: ExamGeminiGenerationSession, exam: Exam, db: As
     params["structure"] = structure
     session.last_raw_text = params["accumulated_raw"]
     _save_params(session, params)
-    await _record_batch_exchange(session, prompt, result.normalized_raw, db)
+    # L'historique garde les blocs EXAM / SECTION : une demande de modification les renverra à jour.
+    await _record_batch_exchange(session, prompt, render_with_structure(result.normalized_raw, structure), db)
     logger.info(
         "AI reproduce done (session_id=%s, questions=%s, sections=%s)",
         session.id,
@@ -103,15 +106,33 @@ def _apply_exam_fields(exam: Exam, structure: dict) -> None:
         exam.duration_minutes = int(duration)
 
 
-async def _create_section(exam_id: int, spec: dict, imported: int, db: AsyncSession) -> ExamSection:
+def _section_title(spec: dict) -> str:
+    return (spec.get("title") or "").strip()[:255] or "חלק"
+
+
+def _required(spec: dict, total: int) -> int | None:
+    """« N sur M » n'a de sens que si la partie contient plus de N questions."""
     required = spec.get("required_count")
+    return required if required and required < total else None
+
+
+async def _create_section(exam_id: int, spec: dict, imported: int, db: AsyncSession) -> ExamSection:
     body = ExamSectionBody(
-        title=(spec.get("title") or "").strip()[:255] or "חלק",
+        title=_section_title(spec),
         instructions=spec.get("instructions") or None,
-        # « N sur M » n'a de sens que s'il reste plus de N questions importées dans la partie.
-        required_count=required if required and required < imported else None,
+        required_count=_required(spec, imported),
     )
     return await add_section(exam_id, body, db)
+
+
+async def _reuse_section(section: ExamSection, spec: dict, imported: int, db: AsyncSession) -> ExamSection:
+    """Partie déjà présente (même titre) : on la complète au lieu d'en créer une seconde."""
+    existing = await db.scalar(select(func.count()).select_from(Question).where(Question.section_id == section.id))
+    if not (section.instructions or "").strip():
+        section.instructions = spec.get("instructions") or None
+    if section.required_count is None:
+        section.required_count = _required(spec, (existing or 0) + imported)
+    return section
 
 
 async def apply_structure(
@@ -126,11 +147,17 @@ async def apply_structure(
         return [None] * count
     present = {n for n in q_nums if n is not None}
     section_by_q: dict[int, int] = {}
+    by_title = {s.title.strip(): s for s in await list_sections(exam.id, db)}
     for spec in structure.get("sections") or []:
         numbers = [n for n in spec.get("q_nums") or [] if n in present]
         if not numbers:
             continue
-        section = await _create_section(exam.id, spec, len(numbers), db)
+        known = by_title.get(_section_title(spec))
+        if known:
+            section = await _reuse_section(known, spec, len(numbers), db)
+        else:
+            section = await _create_section(exam.id, spec, len(numbers), db)
+            by_title[section.title.strip()] = section
         section_by_q.update({n: section.id for n in numbers})
     _apply_exam_fields(exam, structure)
     return [section_by_q.get(n) if n is not None else None for n in q_nums]

@@ -3,7 +3,11 @@
 import pytest
 from fastapi import HTTPException
 
-from app.services.gemini_exam_structure import extract_structure
+from app.services.gemini_exam_structure import (
+    extract_structure,
+    render_with_structure,
+    structure_after_refine,
+)
 from app.services.gemini_qcm_batch import validate_reproduced_raw
 from app.services.gemini_reproduce_prompt import build_reproduce_prompt
 from app.services.gemini_question_prompt import is_generation_prompt
@@ -84,3 +88,21 @@ def test_reproduce_prompt_asks_for_a_transcription():
     prompt = build_reproduce_prompt("מבחן אמצע", "### Source exam: exam.docx")
     assert is_generation_prompt(prompt)
     assert "SECTION" in prompt and "Answer: <all | N>" in prompt and "exam.docx" in prompt
+
+
+def test_rendered_history_gives_back_the_same_structure():
+    questions, structure = extract_structure(RAW)
+    rendered = render_with_structure(questions, structure)
+    assert rendered.startswith("---\nEXAM\nDuration: 90\nScoreCap: 100\n")
+    assert extract_structure(rendered) == (questions, structure)
+    assert render_with_structure(questions, None) == questions
+
+
+def test_refine_without_blocks_keeps_parts_only_when_numbering_is_unchanged():
+    questions, structure = extract_structure(RAW)
+    reworded = questions.replace("כתבו פונקציה.", "כתבו פונקציה בשם series.")
+    assert structure_after_refine(structure, questions, reworded) == structure
+    shorter = questions.rsplit("\n---\n", 1)[0]
+    after = structure_after_refine(structure, questions, shorter)
+    assert after["sections"] == [] and after["score_cap"] == 100
+    assert structure_after_refine(None, questions, shorter) is None

@@ -91,3 +91,65 @@ async def test_reproduce_needs_the_exam_file(it_env: ItEnv, monkeypatch):
         f"/api/exams/{exam_id}/gemini-sessions", json={"series": SERIES, "source_ids": [], "reproduce": True}
     )
     assert response.status_code == 400
+
+
+REFINED_WITHOUT_Q4 = RAW.rsplit("\n---\n", 1)[0]
+REFINED_NO_BLOCKS = "---\nQ1 [open] (60 pt)\nכתבו פונקציה.\n---\nQ2 [single] (7 pt)\nמה הפלט?\nA) 7 *\nB) 3"
+
+
+async def _reproduced_session(it_env: ItEnv, monkeypatch) -> tuple[int, dict]:
+    client = it_env.client
+    _mock_model(monkeypatch)
+    await login(client, TEACHER_EMAIL)
+    catalog_id, offering_id = await teacher_catalog_and_offering(client)
+    exam_id = (await create_draft_exam(client, catalog_id, offering_id))["id"]
+    source_id = await _upload_exam_file(client, exam_id)
+    request = {"series": SERIES, "source_ids": [source_id], "reproduce": True}
+    return exam_id, await json_ok(await client.post(f"/api/exams/{exam_id}/gemini-sessions", json=request))
+
+
+async def _refine(it_env: ItEnv, monkeypatch, session_id: int, answer: str) -> tuple[dict, list]:
+    seen: list = []
+
+    async def fake_chat(contents: list, **_kwargs) -> str:
+        seen.extend(contents)
+        return answer
+
+    monkeypatch.setattr("app.services.exam_gemini_generation.generate_chat", fake_chat)
+    body = {"message": "להסיר את השאלה האחרונה"}
+    return await json_ok(await it_env.client.post(f"/api/gemini-sessions/{session_id}/messages", json=body)), seen
+
+
+@pytest.mark.asyncio
+async def test_refine_updates_the_parts(it_env: ItEnv, monkeypatch):
+    _exam_id, session = await _reproduced_session(it_env, monkeypatch)
+    refined, seen = await _refine(it_env, monkeypatch, session["id"], REFINED_WITHOUT_Q4)
+    # Le modèle revoit ses blocs EXAM / SECTION et on lui demande de les garder.
+    assert "SECTION חלק ב'" in seen[1]["parts"][0]["text"]
+    assert "Keep the EXAM block" in seen[2]["parts"][0]["text"]
+    assert [s["q_nums"] for s in refined["structure"]["sections"]] == [[1], [2, 3]]
+    assert "SECTION" not in refined["raw_text"]
+
+
+@pytest.mark.asyncio
+async def test_refine_that_renumbers_without_blocks_drops_stale_parts(it_env: ItEnv, monkeypatch):
+    _exam_id, session = await _reproduced_session(it_env, monkeypatch)
+    refined, _seen = await _refine(it_env, monkeypatch, session["id"], REFINED_NO_BLOCKS)
+    assert refined["structure"]["sections"] == [] and refined["structure"]["score_cap"] == 100
+
+
+@pytest.mark.asyncio
+async def test_existing_part_with_same_title_is_reused(it_env: ItEnv, monkeypatch):
+    exam_id, session = await _reproduced_session(it_env, monkeypatch)
+    client = it_env.client
+    existing = await json_ok(
+        await client.post(f"/api/exams/{exam_id}/sections", json={"title": "חלק ב'", "instructions": "הוראות המורה"})
+    )
+    body = _import_body([(1, "open", 60), (2, "single", 7), (3, "single", 7), (4, "single", 7)])
+    await json_ok(await client.post(f"/api/gemini-sessions/{session['id']}/accept", json=body))
+    exam = await json_ok(await client.get(f"/api/exams/{exam_id}"))
+    assert sorted(s["title"] for s in exam["sections"]) == ["חלק א'", "חלק ב'"]
+    part_b = next(s for s in exam["sections"] if s["title"] == "חלק ב'")
+    assert part_b["id"] == existing["id"] and part_b["instructions"] == "הוראות המורה"
+    assert part_b["required_count"] == 2
+    assert [q["section_id"] for q in exam["questions"]].count(existing["id"]) == 3

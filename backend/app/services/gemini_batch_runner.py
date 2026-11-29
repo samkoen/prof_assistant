@@ -23,7 +23,7 @@ from app.services.gemini_batch_plan import (
     total_questions,
 )
 from app.services.gemini_batch_prompt import build_batch_generation_prompt
-from app.services.gemini_exam_structure import extract_structure
+from app.services.gemini_exam_structure import extract_structure, structure_after_refine
 from app.services.gemini_qcm_batch import (
     BatchValidationResult,
     merge_accumulated_raw,
@@ -303,8 +303,10 @@ def mark_manual_refine(session: ExamGeminiGenerationSession, raw: str) -> None:
     plan = _batch_plan(params)
     # Le modèle peut réécrire les blocs EXAM / SECTION : ils vont dans la structure, pas dans le brut.
     raw, structure = extract_structure(raw)
-    if structure is not None:
-        params["structure"] = structure
+    if structure is None:
+        # Sans ces blocs, l'ancienne répartition ne vaut que si les numéros de question sont inchangés.
+        structure = structure_after_refine(params.get("structure"), str(params.get("accumulated_raw") or ""), raw)
+    params["structure"] = structure
     params["accumulated_raw"] = raw
     params["completed_batches"] = len(plan)
     params["manual_refine"] = True

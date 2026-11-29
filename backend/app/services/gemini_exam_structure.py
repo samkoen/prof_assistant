@@ -107,3 +107,44 @@ def extract_structure(raw: str) -> tuple[str, dict | None]:
             sections[-1]["q_nums"].append(number)
     structure = {**exam, "sections": [s for s in sections if s["q_nums"]]}
     return "\n---\n".join(questions), structure
+
+
+def question_numbers(raw: str) -> list[int]:
+    numbers = [_question_number(block) for block in split_qcm_blocks(raw)]
+    return [n for n in numbers if n is not None]
+
+
+def _exam_block(structure: dict) -> str:
+    lines = ["EXAM"]
+    if structure.get("duration_minutes"):
+        lines.append(f"Duration: {structure['duration_minutes']}")
+    if structure.get("score_cap"):
+        lines.append(f"ScoreCap: {structure['score_cap']:g}")
+    return "\n".join([*lines, "Instructions:", structure.get("instructions") or ""]).strip()
+
+
+def _section_block(section: dict) -> str:
+    answer = section.get("required_count") or "all"
+    lines = [f"SECTION {section.get('title') or ''}".strip(), f"Answer: {answer}"]
+    return "\n".join([*lines, "Instructions:", section.get("instructions") or ""]).strip()
+
+
+def render_with_structure(questions_raw: str, structure: dict | None) -> str:
+    """Brut complet (EXAM, SECTION, questions) tel que le modèle l'a écrit : sert d'historique de la conversation."""
+    if not structure:
+        return questions_raw
+    first_of = {s["q_nums"][0]: s for s in structure.get("sections") or [] if s.get("q_nums")}
+    blocks = [_exam_block(structure)]
+    for block in split_qcm_blocks(questions_raw):
+        section = first_of.get(_question_number(block))
+        if section:
+            blocks.append(_section_block(section))
+        blocks.append(block)
+    return "---\n" + "\n---\n".join(blocks)
+
+
+def structure_after_refine(structure: dict | None, old_raw: str, new_raw: str) -> dict | None:
+    """Réponse sans bloc SECTION : les parties ne restent valables que si la numérotation n'a pas bougé."""
+    if not structure or question_numbers(old_raw) == question_numbers(new_raw):
+        return structure
+    return {**structure, "sections": []}

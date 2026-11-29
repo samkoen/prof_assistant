@@ -58,3 +58,9 @@ Task: reproduce the source exam below exactly as it is. This is a transcription,
 {_RULES}
 {retry}
 Start immediately with --- then EXAM — no preamble."""
+
+
+REPRODUCE_REFINE_NOTE = (
+    "Keep the EXAM block and every SECTION block in your answer, in the same format, each SECTION right "
+    "before the first question of its part, so that every question stays in its part after renumbering."
+)
