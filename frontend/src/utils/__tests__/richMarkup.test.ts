@@ -7,7 +7,7 @@ import {
   usesRichMarkup,
 } from "../latexMarkup";
 import {
-  cursorInsideInlineMath,
+  cursorInsideMath,
   insertBlock,
   insertLatex,
   prefixLines,
@@ -80,8 +80,26 @@ describe("richMarkupEdit", () => {
     const out = insertLatex("a ", 2, 2, "\\frac{|a|}{b}");
     expect(out.text).toBe("a $\\frac{a}{b}$");
     expect(out.text.slice(out.selectionStart, out.selectionEnd)).toBe("a");
-    expect(cursorInsideInlineMath("$x + ", 5)).toBe(true);
+    expect(cursorInsideMath("$x + ", 5)).toBe(true);
     expect(insertLatex("$x + $", 5, 5, "\\le ").text).toBe("$x + \\le $");
+  });
+
+  it("knows the cursor is inside a $$ block, on one or several lines", () => {
+    const block = "$$\na_n = \\begin{cases}\nx & y \\\\\nz\n\\end{cases}\n$$";
+    const inRow = block.indexOf("x &") + 1;
+    expect(cursorInsideMath(block, inRow)).toBe(true);
+    expect(insertLatex(block, inRow, inRow, "\\le ").text).toBe(block.slice(0, inRow) + "\\le " + block.slice(inRow));
+    expect(cursorInsideMath("$$x + $$", 5)).toBe(true);
+    expect(insertLatex("$$x + $$", 6, 6, "\\le ").text).toBe("$$x + \\le $$");
+  });
+
+  it("knows the cursor is outside after a closed block or inline formula", () => {
+    expect(cursorInsideMath("$$x$$ אחרי ", 11)).toBe(false);
+    expect(cursorInsideMath("$$\nx\n$$\nטקסט ", 13)).toBe(false);
+    expect(cursorInsideMath("$a$ $$b$$ ", 10)).toBe(false);
+    expect(cursorInsideMath("$x\nשורה", 7)).toBe(false);
+    expect(cursorInsideMath("price \\$5 ", 10)).toBe(false);
+    expect(insertLatex("$$x$$ ", 6, 6, "|y|").text).toBe("$$x$$ $y$");
   });
 
   it("puts blocks on their own lines with blank lines around", () => {
