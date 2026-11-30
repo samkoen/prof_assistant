@@ -1,6 +1,6 @@
-import { useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
-import type { ChangeEvent, KeyboardEvent } from "react";
-import { Box, IconButton, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from "@mui/material";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { ChangeEvent, ClipboardEvent, KeyboardEvent } from "react";
+import { Alert, Box, IconButton, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from "@mui/material";
 import type { TextFieldProps } from "@mui/material";
 import CodeIcon from "@mui/icons-material/Code";
 import FormatTextdirectionLToR from "@mui/icons-material/FormatTextdirectionLToR";
@@ -11,6 +11,11 @@ import { he } from "../i18n/he";
 import { toggleCodeMarkup } from "../utils/codeBlockMarkup";
 import { applyMixedTextChange, tryInsertMixedNewline } from "../utils/bidiLineDirection";
 import { bidiMixedEditSx } from "../styles/bidiMixedText";
+import RichMarkupToolbar, { type RichEdit } from "./RichMarkupToolbar";
+import CodeMarkedText from "./CodeMarkedText";
+import { replaceSelection } from "../utils/richMarkupEdit";
+import { convertPastedHtml, dataUriToFile, shouldConvertPastedHtml } from "../utils/wordPaste";
+import { usesRichMarkup } from "../utils/latexMarkup";
 
 export type DirectionalFieldVariant = "directional" | "mixed";
 
@@ -34,6 +39,12 @@ interface DirectionalMultilineFieldProps
   enableCodeMarkup?: boolean;
   /** Contenu aligné à droite (RTL) sur la barre d’outils — ex. checkbox « נכון ». */
   toolbarInlineStart?: ReactNode;
+  /** Barre gras / listes / tableau / formules + collage Word converti en markdown et LaTeX. */
+  enableRichMarkup?: boolean;
+  /** Aperçu rendu sous le champ dès qu'il y a de la mise en forme. */
+  livePreview?: boolean;
+  /** Image seule collée (capture, image copiée depuis Word) : téléversée à part. */
+  onPasteImage?: (file: File) => void;
 }
 
 function DirectionToolbar({
@@ -93,7 +104,11 @@ export default function DirectionalMultilineField({
   onKeyDown,
   enableCodeMarkup = false,
   toolbarInlineStart,
+  enableRichMarkup = false,
+  livePreview = false,
+  onPasteImage,
 }: DirectionalMultilineFieldProps) {
+  const [pasteNotices, setPasteNotices] = useState<string[]>([]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const pendingCursorRef = useRef<number | null>(null);
   const pendingSelectionEndRef = useRef<number | null>(null);
@@ -161,17 +176,68 @@ export default function DirectionalMultilineField({
     pendingSelectionEndRef.current = result.selectionEnd;
   }, [value, onChange, disabled]);
 
+  /** Applique une édition de la barre d'outils / du collage et restaure la sélection. */
+  const applyEdit = useCallback(
+    (edit: RichEdit) => {
+      const el = inputRef.current;
+      if (!el || disabled) return;
+      const result = edit(value, el.selectionStart ?? value.length, el.selectionEnd ?? value.length);
+      let { text, selectionStart, selectionEnd } = result;
+      if (isMixed) {
+        const atEnd = applyMixedTextChange(value, text, selectionEnd);
+        selectionStart = applyMixedTextChange(value, text, selectionStart).cursor;
+        selectionEnd = atEnd.cursor;
+        text = atEnd.text;
+      }
+      onChange(text);
+      pendingCursorRef.current = selectionStart;
+      pendingSelectionEndRef.current = selectionEnd;
+      el.focus();
+    },
+    [value, onChange, disabled, isMixed],
+  );
+
+  const handlePaste = useCallback(
+    (e: ClipboardEvent<HTMLTextAreaElement>) => {
+      const data = e.clipboardData;
+      const image = Array.from(data.files).find((f) => f.type.startsWith("image/"));
+      if (onPasteImage && image && !data.getData("text/plain").trim()) {
+        e.preventDefault();
+        setPasteNotices([]);
+        onPasteImage(image);
+        return;
+      }
+      const html = enableRichMarkup ? data.getData("text/html") : "";
+      if (!html || !shouldConvertPastedHtml(html)) return;
+      const converted = convertPastedHtml(html);
+      const attach = onPasteImage && converted.images.length > 0 ? dataUriToFile(converted.images[0]) : null;
+      if (!converted.text.trim() && !attach) return;
+      e.preventDefault();
+      if (converted.text.trim()) applyEdit((v, s, end) => replaceSelection(v, s, end, converted.text));
+      if (attach) onPasteImage?.(attach);
+      const notices: string[] = [];
+      if (converted.missingEquations) notices.push(he.pasteMissingEquations(converted.missingEquations));
+      if (attach) notices.push(he.pasteImageAttached);
+      const dropped = converted.droppedImages + converted.images.length - (attach ? 1 : 0);
+      if (dropped) notices.push(he.pasteDroppedImages(dropped));
+      setPasteNotices(notices);
+    },
+    [applyEdit, enableRichMarkup, onPasteImage],
+  );
+
   useRegisterBidiFocus(inputRef, onDirection);
-  const slotProps = isMixed
+  const baseSlotProps = isMixed
     ? {
         htmlInput: { dir: "auto" as const, "data-bidi": "off", onKeyDown: handleMixedKeyDown },
         input: { onKeyDown: handleMixedKeyDown },
       }
     : bidiInputSlotProps(direction, onDirection);
+  const slotProps = { ...baseSlotProps, htmlInput: { ...baseSlotProps.htmlInput, onPaste: handlePaste } };
+  const showToolbar = showHint || enableCodeMarkup || enableRichMarkup || toolbarInlineStart;
 
   return (
     <Box sx={sx}>
-      {(showHint || enableCodeMarkup || toolbarInlineStart) && (
+      {showToolbar && (
         <Box
           sx={{
             display: "flex",
@@ -191,6 +257,7 @@ export default function DirectionalMultilineField({
             <Box sx={{ flex: 1, minWidth: 0 }} />
           )}
           <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, flexShrink: 0 }}>
+            {enableRichMarkup && <RichMarkupToolbar disabled={disabled} onEdit={applyEdit} />}
             {enableCodeMarkup && (
               <Tooltip title={he.markSelectionAsCode}>
                 <span>
@@ -232,6 +299,23 @@ export default function DirectionalMultilineField({
             : { width: "100%" }
         }
       />
+      {pasteNotices.length > 0 && (
+        <Alert severity="warning" onClose={() => setPasteNotices([])} sx={{ mt: 0.5, py: 0 }}>
+          {pasteNotices.map((n) => (
+            <div key={n}>{n}</div>
+          ))}
+        </Alert>
+      )}
+      {livePreview && usesRichMarkup(value) && (
+        <Box sx={{ mt: 0.75, p: 1.25, border: "1px dashed", borderColor: "divider", borderRadius: 1, bgcolor: "action.hover" }}>
+          <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
+            {he.richLivePreview}
+          </Typography>
+          <Box sx={{ typography: "body2" }}>
+            <CodeMarkedText text={value} questionText={value} />
+          </Box>
+        </Box>
+      )}
     </Box>
   );
 }

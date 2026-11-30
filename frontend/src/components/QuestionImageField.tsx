@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Box, Button, IconButton, Tooltip, Typography } from "@mui/material";
 import ImageIcon from "@mui/icons-material/Image";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
@@ -17,6 +17,8 @@ type QuestionImageFieldProps = {
   label?: string;
   /** Sans libellé, boutons icônes — pour les lignes d’options. */
   compact?: boolean;
+  /** Image collée dans le champ texte voisin : téléversée comme si elle avait été choisie ici. */
+  pastedFile?: File | null;
 };
 
 export default function QuestionImageField({
@@ -26,6 +28,7 @@ export default function QuestionImageField({
   disabled = false,
   label,
   compact = false,
+  pastedFile = null,
 }: QuestionImageFieldProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
@@ -49,6 +52,15 @@ export default function QuestionImageField({
       if (inputRef.current) inputRef.current.value = "";
     }
   };
+
+  // Un fichier déjà présent au montage (boîte rouverte) a été traité avant : on ne le renvoie pas.
+  const handledPasteRef = useRef<File | null>(pastedFile);
+  useEffect(() => {
+    if (!pastedFile || pastedFile === handledPasteRef.current) return;
+    handledPasteRef.current = pastedFile;
+    void handleFile(pastedFile);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pastedFile]);
 
   const addButton = compact ? (
     <Tooltip title={he.addQuestionImage}>
@@ -113,6 +125,11 @@ export default function QuestionImageField({
           </Tooltip>
         )}
       </Box>
+      {uploading && pastedFile && (
+        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+          {he.pasteImageUploading}
+        </Typography>
+      )}
       {error && (
         <Typography variant="caption" color="error" display="block" sx={{ mt: 0.5 }}>
           {error}

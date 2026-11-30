@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { bidiMixedTextSx } from "../styles/bidiMixedText";
+import { katexBidiSx, latexToHtml, splitLatexSegments } from "./latexMarkup";
 
 /** Schéma ASCII (arbres AVL, etc.) — ne pas interpréter \\ comme échappement. */
 export function looksLikeAsciiDiagram(text: string): boolean {
@@ -27,10 +28,24 @@ function readScript(input: string, start: number): [string, number] | null {
   return [match[1], start + match[1].length];
 }
 
-/** Transforme n^2, x_{i}, a^10 en nœuds React avec <sup> / <sub>. */
+/** Formules `$…$` (KaTeX) puis n^2, x_{i} dans le reste du texte. */
 export function renderMathMarkup(text: string): ReactNode[] {
   if (looksLikeAsciiDiagram(text)) return [text];
+  const nodes: ReactNode[] = [];
+  splitLatexSegments(text).forEach((seg, i) => {
+    if (seg.kind === "math") {
+      nodes.push(
+        <span key={`tex-${i}`} dangerouslySetInnerHTML={{ __html: latexToHtml(seg.tex, seg.display) }} />,
+      );
+    } else {
+      nodes.push(...renderScriptMarkup(seg.text, `s${i}`));
+    }
+  });
+  return nodes;
+}
 
+/** Transforme n^2, x_{i}, a^10 en nœuds React avec <sup> / <sub>. */
+function renderScriptMarkup(text: string, keyPrefix: string): ReactNode[] {
   const nodes: ReactNode[] = [];
   let buffer = "";
   let i = 0;
@@ -45,8 +60,8 @@ export function renderMathMarkup(text: string): ReactNode[] {
   while (i < text.length) {
     const ch = text[i];
     if (ch === "\\") {
-      if (text[i + 1] === "\\") {
-        buffer += "\\";
+      if (i + 1 < text.length && "\\$*_^`|".includes(text[i + 1])) {
+        buffer += text[i + 1];
         i += 2;
         continue;
       }
@@ -61,7 +76,7 @@ export function renderMathMarkup(text: string): ReactNode[] {
         const [value, next] = parsed;
         const Tag = ch === "^" ? "sup" : "sub";
         nodes.push(
-          <Tag key={`m-${key++}`} dir="ltr">
+          <Tag key={`${keyPrefix}-${key++}`} dir="ltr">
             {value}
           </Tag>,
         );
@@ -78,6 +93,7 @@ export function renderMathMarkup(text: string): ReactNode[] {
 
 export const mathTextSx = {
   ...bidiMixedTextSx,
+  ...katexBidiSx,
   "& sup": {
     fontSize: "0.75em",
     lineHeight: 1,

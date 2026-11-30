@@ -3,6 +3,7 @@ import { Alert, Box, Button, Typography } from "@mui/material";
 import { api, ApiError } from "../../../api/client";
 import { uploadTaskProof, type TaskStepRow } from "../../../api/tasks";
 import { he } from "../../../i18n/he";
+import CodeMarkedText from "../../CodeMarkedText";
 
 function errorText(e: unknown): string {
   return e instanceof ApiError ? e.message : he.errorGeneric;
@@ -46,7 +47,7 @@ function ProofCard({ sessionId, step, onUploaded, onError }: { sessionId: number
   return (
     <Box sx={{ p: 2, border: "1px solid", borderColor: "divider", borderRadius: 2 }}>
       <Typography fontWeight={700}>{step.title}</Typography>
-      <Typography sx={{ whiteSpace: "pre-wrap", my: 1 }}>{step.instructions}</Typography>
+      <Box sx={{ my: 1 }}><CodeMarkedText text={step.instructions} /></Box>
       <Typography variant="body2" color="text.secondary" dir="ltr">{step.proof_filename || he.taskNoProof}</Typography>
       <Button component="label" variant="outlined" sx={{ mt: 1 }}>
         {step.proof_ready ? he.taskReplaceProof : he.taskUploadProof}
