@@ -1,6 +1,10 @@
 import type { ReactNode } from "react";
 import { Box } from "@mui/material";
 import ReactMarkdown from "react-markdown";
+import remarkBreaks from "remark-breaks";
+import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import rehypeKatex from "rehype-katex";
 import MixedTextLine from "./MixedTextLine";
 import { parseDisplayTextSegments, type MarkedTextSegment } from "../utils/codeBlockMarkup";
 import { codeBlockDisplaySx } from "../utils/mixedLineDisplay";
@@ -10,6 +14,7 @@ import {
   stripEditorBidiMarks,
 } from "../utils/examQuestionsLanguage";
 import { examMarkdownSx } from "../styles/examMarkdownSx";
+import { hasLatexMath, needsMarkdownRender } from "../utils/latexMarkup";
 
 type CodeMarkedTextProps = {
   text: string;
@@ -26,8 +31,18 @@ function textDir(content: string, questionText?: string): "ltr" | "rtl" {
   return contentDirForQuestionText(content);
 }
 
-function usesMarkdownSyntax(content: string): boolean {
-  return /(\*\*.+?\*\*|__.+?__|(^|\n)[\-*]\s|(^|\n)\d+\.\s|`[^`\n]+`)/m.test(content);
+const KATEX_OPTIONS = { throwOnError: false, strict: "ignore" as const };
+
+function MarkdownBody({ content }: { content: string }) {
+  const math = hasLatexMath(content);
+  return (
+    <ReactMarkdown
+      remarkPlugins={math ? [remarkGfm, remarkBreaks, remarkMath] : [remarkGfm, remarkBreaks]}
+      rehypePlugins={math ? [[rehypeKatex, KATEX_OPTIONS]] : []}
+    >
+      {content}
+    </ReactMarkdown>
+  );
 }
 
 function LineByLineBlock({
@@ -61,7 +76,7 @@ function PlainTextBlock({
   firstLineExtra?: ReactNode;
   lineByLine?: boolean;
 }) {
-  if (lineByLine || !usesMarkdownSyntax(content)) {
+  if (lineByLine || !needsMarkdownRender(content)) {
     return (
       <LineByLineBlock
         content={content}
@@ -74,7 +89,7 @@ function PlainTextBlock({
   return (
     <Box sx={examMarkdownSx(dir)}>
       {firstLineExtra}
-      <ReactMarkdown>{content}</ReactMarkdown>
+      <MarkdownBody content={content} />
     </Box>
   );
 }

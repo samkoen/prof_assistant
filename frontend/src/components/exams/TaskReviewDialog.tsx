@@ -3,6 +3,7 @@ import { Alert, Box, Button, Dialog, DialogContent, DialogTitle, MenuItem, TextF
 import { api, ApiError } from "../../api/client";
 import { fetchProofObjectUrl, type TaskReviewRow } from "../../api/tasks";
 import { he } from "../../i18n/he";
+import CodeMarkedText from "../CodeMarkedText";
 import { verdictLabel } from "../../utils/taskVerdict";
 
 type Props = { open: boolean; sessionId: number; attemptId: number | null; studentName: string; onClose: () => void };
@@ -66,7 +67,7 @@ function ReviewCard({ sessionId, attemptId, row, onChanged, onError }: { session
   return (
     <Box sx={{ p: 2, mb: 2, border: "1px solid", borderColor: "divider", borderRadius: 2 }}>
       <Typography fontWeight={700}>{row.title}</Typography>
-      <Typography sx={{ whiteSpace: "pre-wrap", my: 1 }}>{row.instructions}</Typography>
+      <Box sx={{ my: 1 }}><CodeMarkedText text={row.instructions} /></Box>
       <Typography variant="body2">{row.has_proof ? row.proof_filename : he.taskProofMissing} · {verdictLabel(row.verdict)}</Typography>
       {row.has_proof && <Button size="small" onClick={() => void showProof()}>{he.taskProofReady}</Button>}
       {preview && <Box component="img" src={preview} alt="" sx={{ maxWidth: "100%", mt: 1, display: "block" }} />}

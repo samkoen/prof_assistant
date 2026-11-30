@@ -223,6 +223,7 @@ export default function QuestionEditDialog({
   const [modelAnswerSource, setModelAnswerSource] = useState<"teacher" | "ai" | null>(null);
   const [generatingModel, setGeneratingModel] = useState(false);
   const [viewMode, setViewMode] = useState<QuestionViewMode>("edit");
+  const [pastedImage, setPastedImage] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -240,6 +241,7 @@ export default function QuestionEditDialog({
       setViewMode,
     });
     setSectionId(question?.section_id ?? null);
+    setPastedImage(null);
   }, [question, open]);
 
   const validationError = useMemo(
@@ -337,24 +339,24 @@ export default function QuestionEditDialog({
             <DirectionalMultilineField
               variant="mixed"
               enableCodeMarkup
+              enableRichMarkup
+              livePreview
+              onPasteImage={setPastedImage}
               label={he.questionText}
               value={text}
               onChange={setText}
               minRows={4}
-              maxRows={12}
-              placeholder={he.mathMarkupHint}
+              maxRows={14}
             />
-            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 0.5, mt: -0.5 }}>
-              {he.mathMarkupHint}
-            </Typography>
-            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
-              {he.questionCodeMarkupHint}
+            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1, mt: 0.5 }}>
+              {he.richMarkupHint}
             </Typography>
             <QuestionImageField
               examId={examId}
               value={imageUrl}
               onChange={setImageUrl}
               label={he.questionImageLabel}
+              pastedFile={pastedImage}
             />
 
             <Box sx={{ display: "flex", gap: 2, mb: 2 }}>
@@ -416,10 +418,6 @@ export default function QuestionEditDialog({
             <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
               {he.options}
             </Typography>
-            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
-              {he.questionCodeMarkupHint}
-            </Typography>
-
             {options.map((opt, i) => (
               <OptionRow
                 key={i}
@@ -483,6 +481,7 @@ function OptionRow({
   onRemove: () => void;
 }) {
   const canRemove = optionsCount > 2;
+  const [pastedImage, setPastedImage] = useState<File | null>(null);
 
   return (
     <Box
@@ -498,6 +497,9 @@ function OptionRow({
       <DirectionalMultilineField
         variant="mixed"
         enableCodeMarkup
+        enableRichMarkup
+        livePreview
+        onPasteImage={setPastedImage}
         value={opt.text}
         onChange={onTextChange}
         size="small"
@@ -527,6 +529,7 @@ function OptionRow({
           value={opt.image_url}
           onChange={onImageChange}
           compact
+          pastedFile={pastedImage}
         />
         {canRemove && (
           <Tooltip title={he.deleteOption}>
@@ -584,6 +587,8 @@ function OpenModelAnswerFields({
       <DirectionalMultilineField
         variant="mixed"
         enableCodeMarkup
+        enableRichMarkup
+        livePreview
         label={he.modelAnswerLabel}
         value={modelAnswer}
         onChange={onChange}

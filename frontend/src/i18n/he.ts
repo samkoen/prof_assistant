@@ -567,6 +567,39 @@ export const he = {
   markSelectionAsCode: "סימון כקוד — בחרו טקסט ולחצו",
   questionCodeMarkupHint:
     "Enter — שורה חדשה. קוד: בחרו טקסט ולחצו ```. Markdown: **מודגש**, *נטוי*, `קוד`, רשימות עם -.",
+  richMarkupHint:
+    "עיצוב: **מודגש**, `קוד`, רשימות עם -, נוסחאות בין $…$ (למשל $a_{n-1}$, $\\frac{a}{b}$) ו־$$…$$ לנוסחה בשורה נפרדת. הדבקה מ־Word שומרת עיצוב, טבלאות ונוסחאות.",
+  richToolbarLabel: "עיצוב טקסט",
+  richBold: "מודגש (**…**)",
+  richInlineCode: "קוד בתוך שורה (`…`)",
+  richBulletList: "רשימה עם תבליטים",
+  richNumberedList: "רשימה ממוספרת",
+  richTable: "הוספת טבלה",
+  richTableHeader: (n: number) => `עמודה ${n}`,
+  richMathMenu: "נוסחה מתמטית",
+  richMathInline: "נוסחה בתוך השורה  $…$",
+  richMathDisplay: "נוסחה בשורה נפרדת  $$…$$",
+  richMathFraction: "שבר",
+  richMathPower: "חזקה",
+  richMathIndex: "אינדקס",
+  richMathSqrt: "שורש",
+  richMathSum: "סכום Σ",
+  richMathCases: "הגדרה לפי מקרים {",
+  richMathCasesIf: "אם",
+  richMathCasesEven: "זוגי",
+  richMathCasesOdd: "אי-זוגי",
+  richMathSymbols: "סימנים",
+  richLivePreview: "תצוגה מקדימה",
+  pasteMissingEquations: (n: number) =>
+    n === 1
+      ? "נוסחה אחת מ־Word לא הומרה וסומנה [נוסחה] — יש להקליד אותה בכפתור ∑."
+      : `${n} נוסחאות מ־Word לא הומרו וסומנו [נוסחה] — יש להקליד אותן בכפתור ∑.`,
+  pasteDroppedImages: (n: number) =>
+    n === 1
+      ? "תמונה אחת מהמסמך לא הודבקה — הוסיפו אותה בכפתור «הוספת תמונה» (או העתיקו רק אותה והדביקו כאן)."
+      : `${n} תמונות מהמסמך לא הודבקו — הוסיפו תמונה בכפתור «הוספת תמונה» (או העתיקו רק אותה והדביקו כאן).`,
+  pasteImageUploading: "מעלה את התמונה שהודבקה…",
+  pasteImageAttached: "התמונה מהמסמך צורפה כתמונה (מתחת לשדה).",
   questionEditMode: "עריכה",
   questionEditPreview: "תצוגה מקדימה",
   questionEditPreviewEmpty: "אין תוכן לתצוגה — עברו למצב עריכה והזינו טקסט.",

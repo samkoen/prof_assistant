@@ -1,4 +1,5 @@
 import type { SxProps, Theme } from "@mui/material";
+import { katexBidiSx } from "../utils/latexMarkup";
 
 const markdownCodeSx = {
   fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
@@ -33,5 +34,10 @@ export function examMarkdownSx(dir: "ltr" | "rtl"): SxProps<Theme> {
     "& li": { mb: 0.25 },
     "& li:last-child": { mb: 0 },
     "& pre": markdownPreSx,
+    "& table": { borderCollapse: "collapse", my: 1, maxWidth: "100%", display: "block", overflowX: "auto" },
+    "& th, & td": { border: "1px solid", borderColor: "divider", px: 1, py: 0.5, textAlign: "start" },
+    "& th": { bgcolor: "action.hover", fontWeight: 700 },
+    "& h1, & h2, & h3, & h4": { fontSize: "1.05em", fontWeight: 700, margin: "0.75em 0 0.4em" },
+    ...katexBidiSx,
   };
 }

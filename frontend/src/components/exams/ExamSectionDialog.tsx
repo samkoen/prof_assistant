@@ -3,6 +3,7 @@ import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, TextF
 import type { ExamSection, ExamSectionInput } from "../../api/client";
 import { he } from "../../i18n/he";
 import { parseRequiredCount } from "../../utils/examSections";
+import DirectionalMultilineField from "../DirectionalMultilineField";
 
 type ExamSectionDialogProps = {
   open: boolean;
@@ -36,7 +37,17 @@ export default function ExamSectionDialog({ open, section, questionCount, busy, 
       <DialogTitle>{section ? he.examSectionEdit : he.examSectionAdd}</DialogTitle>
       <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 2, pt: "8px !important" }}>
         <TextField label={he.examSectionTitleLabel} placeholder={he.examSectionTitlePlaceholder} value={title} onChange={(e) => setTitle(e.target.value)} autoFocus fullWidth required />
-        <TextField label={he.examSectionInstructionsLabel} value={instructions} onChange={(e) => setInstructions(e.target.value)} multiline minRows={3} fullWidth />
+        <DirectionalMultilineField
+          variant="mixed"
+          enableRichMarkup
+          livePreview
+          showHint={false}
+          label={he.examSectionInstructionsLabel}
+          value={instructions}
+          onChange={setInstructions}
+          minRows={3}
+          maxRows={12}
+        />
         <TextField
           label={he.examSectionRequiredLabel}
           type="number"

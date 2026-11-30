@@ -10,6 +10,7 @@ import { effectiveRequired, examMaxPoints } from "../../utils/examSections";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import StatusChip from "../ui/StatusChip";
 import ExamSectionDialog from "./ExamSectionDialog";
+import DirectionalMultilineField from "../DirectionalMultilineField";
 
 type PanelProps = { exam: ExamDetail; structure: ExamStructure };
 
@@ -25,17 +26,24 @@ function InstructionsFields({ exam, structure }: PanelProps) {
   const total = examMaxPoints(exam.questions, exam.sections ?? []);
   return (
     <>
-      <TextField
-        label={he.examInstructionsLabel}
-        placeholder={he.examInstructionsPlaceholder}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={() => structure.saveInstructions(text)}
-        disabled={!exam.is_editable}
-        multiline
-        minRows={3}
-        fullWidth
-      />
+      <Box onBlur={() => structure.saveInstructions(text)}>
+        <DirectionalMultilineField
+          variant="mixed"
+          enableRichMarkup
+          livePreview
+          showHint={false}
+          label={he.examInstructionsLabel}
+          placeholder={he.examInstructionsPlaceholder}
+          value={text}
+          onChange={setText}
+          disabled={!exam.is_editable}
+          minRows={3}
+          maxRows={14}
+        />
+        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+          {he.richMarkupHint}
+        </Typography>
+      </Box>
       <Box sx={{ display: "flex", alignItems: "flex-start", gap: 2, mt: 2, flexWrap: "wrap" }}>
         <TextField
           label={he.examScoreCapLabel}

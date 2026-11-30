@@ -107,12 +107,22 @@ def _write_rule(lang: GeminiSeriesLanguage) -> str:
     )
 
 
+MATH_FORMAT_RULE = (
+    r"- formulas: LaTeX between $...$ inside a line (e.g. $a_{n-1}$, $\frac{a}{b}$, $x^{2}$), "
+    r"or between two $$ lines for a formula on its own lines (piecewise definition: \begin{cases} ... \end{cases}); "
+    r"use \cdot for multiplication inside formulas, never *; "
+    "tables: markdown table rows | a | b | with a |---|---| line under the header"
+)
+
+
 def _format_rules(lang: GeminiSeriesLanguage, *, include_tree: bool) -> str:
     tree_rules = _TREE_OPTION_RULES if include_tree else ""
     markdown_rule = (
-        "- markdown: ``` around ASCII drawings is allowed; also **bold**, *italic*, `code`, lists with -"
+        "- markdown: ``` around ASCII drawings is allowed; also **bold**, *italic*, `code`, lists with -\n"
+        + MATH_FORMAT_RULE
         if include_tree
-        else "- markdown: ``` for code is allowed; also **bold**, *italic*, `code`, lists with -"
+        else "- markdown: ``` for code is allowed; also **bold**, *italic*, `code`, lists with -\n"
+        + MATH_FORMAT_RULE
     )
     return f"""Required format:
 - Separate questions with a --- line only

@@ -3,6 +3,7 @@ import type { ExamSection } from "../../../api/client";
 import { he } from "../../../i18n/he";
 import { brand } from "../../../theme/brand";
 import StatusChip from "../../ui/StatusChip";
+import CodeMarkedText from "../../CodeMarkedText";
 
 type ExamSectionHeaderProps = {
   section: ExamSection;
@@ -31,9 +32,9 @@ export default function ExamSectionHeader({ section, questionCount, required, po
         )}
       </Box>
       {section.instructions && (
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, whiteSpace: "pre-wrap" }}>
-          {section.instructions}
-        </Typography>
+        <Box sx={{ typography: "body2", color: "text.secondary", mt: 0.75 }}>
+          <CodeMarkedText text={section.instructions} />
+        </Box>
       )}
     </Box>
   );

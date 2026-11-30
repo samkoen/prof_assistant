@@ -2,6 +2,7 @@ import { Box, Card, CardContent, Typography } from "@mui/material";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import type { ExamSection } from "../../../api/client";
 import { he } from "../../../i18n/he";
+import CodeMarkedText from "../../CodeMarkedText";
 import { brand, softCardShadow } from "../../../theme/brand";
 import { effectiveRequired, examMaxPoints, groupMaxPoints, groupQuestionsBySection, type QuestionGroup } from "../../../utils/examSections";
 
@@ -47,7 +48,7 @@ export default function ExamInstructionsCard({ instructions, questions, sections
           <InfoOutlinedIcon fontSize="small" />
           <Typography variant="subtitle1" fontWeight={700}>{he.examInstructionsTitle}</Typography>
         </Box>
-        {text && <Typography variant="body2" sx={{ whiteSpace: "pre-wrap" }}>{text}</Typography>}
+        {text && <Box sx={{ typography: "body2" }}><CodeMarkedText text={text} /></Box>}
         {hasSections && <SectionSummary groups={groups} />}
         {(hasSections || scoreCap != null) && (
           <Typography variant="body2" fontWeight={700} sx={{ mt: 1 }}>
