@@ -46,10 +46,30 @@ export function prefixLines(value: string, start: number, end: number, ordered: 
   return { text, selectionStart: from, selectionEnd: from + block.length };
 }
 
-/** Le curseur est-il entre deux `$` de la même ligne (formule déjà ouverte) ? */
-export function cursorInsideInlineMath(value: string, pos: number): boolean {
-  const before = value.slice(lineStartAt(value, pos), pos).replace(/\\\$/g, "");
-  return ((before.match(/\$/g) ?? []).length % 2) === 1;
+/**
+ * Le curseur est-il dans une formule déjà ouverte : `$…$` de la ligne, ou bloc `$$…$$` (même sur plusieurs lignes) ?
+ * On suit l'état depuis le début du texte : `$$` ouvre/ferme un bloc, `$` hors bloc une formule en ligne
+ * (fermée par un saut de ligne) ; `\$` et `\\` sont des échappements.
+ */
+export function cursorInsideMath(value: string, pos: number): boolean {
+  let display = false;
+  let inline = false;
+  for (let i = 0; i < pos; i += 1) {
+    const ch = value[i];
+    if (ch === "\\") {
+      i += 1;
+    } else if (ch === "\n") {
+      inline = false;
+    } else if (ch === "$") {
+      if (!inline && value[i + 1] === "$" && i + 1 < pos) {
+        display = !display;
+        i += 1;
+      } else if (!display) {
+        inline = !inline;
+      }
+    }
+  }
+  return display || inline;
 }
 
 /**
@@ -57,7 +77,7 @@ export function cursorInsideInlineMath(value: string, pos: number): boolean {
  * `snippet` peut contenir `|` : l'emplacement sélectionné après insertion (ex. `\frac{|a|}{b}`).
  */
 export function insertLatex(value: string, start: number, end: number, snippet: string): EditResult {
-  const inside = cursorInsideInlineMath(value, start);
+  const inside = cursorInsideMath(value, start);
   const selected = value.slice(start, end);
   const [pre, mid = "", post = ""] = snippet.split("|");
   const body = selected ? `${pre}${selected}${post}` : `${pre}${mid}${post}`;
