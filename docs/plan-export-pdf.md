@@ -79,7 +79,7 @@ Conséquence : les formules dans une ligne et le bidi demandent le même travail
 Limites connues :
 
 - Aucune formule ni tableau dans les examens de la base locale : ces deux points ne sont vérifiés que sur des exemples construits.
-- Réponse en chiffres seuls dans une question en hébreu (« 0 1 4 ») : affichée « 4 1 0 », à l'écran comme dans le PDF (sens droite-à-gauche imposé par `contentDirForOptionText`). Non traité ici.
+- Réponse en chiffres seuls dans une question en hébreu (« 0 1 4 ») : calée à droite et lue de gauche à droite, à l'écran (`MixedTextLine`) comme dans le PDF (`line_html_align_dir`).
 
 ## 4. Phase 1 — Dialogue d'export et entête
 
