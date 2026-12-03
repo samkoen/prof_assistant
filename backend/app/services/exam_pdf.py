@@ -42,6 +42,7 @@ OPTION_ROW_H = 7.5
 OPTION_INDENT = 6
 QUESTION_IMAGE_MAX_H = 65
 OPTION_IMAGE_MAX_H = 45
+OPTION_MEASURE_ROOM = 100  # mm : en dessous, chaque réponse est mesurée pour ne pas la couper
 
 
 @dataclass(frozen=True)
@@ -389,6 +390,8 @@ def _write_multiline_content(
         x, width = _text_box(pdf, indent, question_rtl)
         if block.kind == "display":
             rich.display(block.text, x=x, width=width, style=text_style)
+        elif block.kind == "code":
+            rich.code(block.text, x=x, width=width, style=text_style)
         else:
             rich.table(block.rows, x=x, width=width, rtl=question_rtl, style=text_style)
 
@@ -460,6 +463,7 @@ def _write_cover(
 PROBE_PAGE_H = 3000
 BORDER_TOP = 1
 BORDER_BOTTOM = 2
+TALL_BLOCK_MIN_ROOM = 0.4  # part de page libre en dessous de laquelle un bloc trop haut commence page suivante
 
 
 class _HeightProbe:
@@ -477,11 +481,27 @@ class _HeightProbe:
         return self.pdf.get_y() - top
 
 
+def _probe_for(pdf: FPDF) -> _HeightProbe:
+    """PDF de mesure attaché au PDF en cours (créé au premier besoin)."""
+    probe = getattr(pdf, "_height_probe", None)
+    if probe is None:
+        probe = _HeightProbe(pdf.layout)
+        pdf._height_probe = probe
+    return probe
+
+
 def _keep_together(pdf: FPDF, height: float) -> None:
-    """Passe à la page suivante si le bloc ne tient pas ici mais tiendrait sur une page vide."""
+    """Passe à la page suivante si le bloc ne tient pas ici mais tiendrait sur une page vide.
+
+    Un bloc plus haut qu'une page reste coupé ; il commence quand même sur une page neuve
+    s'il ne reste qu'un bas de page (sinon seul son titre resterait en bas).
+    """
     at_top = pdf.get_y() <= pdf.t_margin + 0.5
-    fits_on_empty_page = height <= pdf.page_break_trigger - pdf.t_margin
-    if not at_top and fits_on_empty_page and pdf.get_y() + height > pdf.page_break_trigger:
+    page_h = pdf.page_break_trigger - pdf.t_margin
+    remaining = pdf.page_break_trigger - pdf.get_y()
+    if at_top or height <= remaining:
+        return
+    if height <= page_h or remaining < TALL_BLOCK_MIN_ROOM * page_h:
         pdf.add_page()
 
 
@@ -536,14 +556,41 @@ def _write_option_line(
     question_rtl: bool,
     question_text: str,
 ) -> None:
-    y0 = pdf.get_y()
     show_correct = include_answers and is_correct
-    lines = _split_display_lines(text)
-    est_rows = 1 + max(1, len(lines))
+
+    def body(target: FPDF) -> None:
+        _write_option_body(
+            target, layout, label, text, image_url, show_correct,
+            question_rtl=question_rtl, question_text=question_text,
+        )
+
+    # Le PDF de mesure (sans saut de page automatique) écrit seulement le contenu.
+    near_bottom = pdf.page_break_trigger - pdf.get_y() < OPTION_MEASURE_ROOM
+    if not pdf.auto_page_break or not (show_correct or near_bottom):
+        body(pdf)
+        return
+    # Réponse gardée entière (lettre comprise) ; bonne réponse : fond vert à la hauteur réelle.
+    height = _probe_for(pdf).height(body, pdf.w)
+    _keep_together(pdf, height)
     if show_correct:
+        top = pdf.get_y()
         pdf.set_fill_color(*COLOR_CORRECT_BG)
-        pdf.rect(pdf.l_margin, y0, pdf.epw, OPTION_ROW_H * est_rows, style="F")
-        pdf.set_y(y0)
+        pdf.rect(pdf.l_margin, top, pdf.epw, min(height, pdf.page_break_trigger - top), style="F")
+    body(pdf)
+
+
+def _write_option_body(
+    pdf: FPDF,
+    layout: PdfLayout,
+    label: str,
+    text: str,
+    image_url: str | None,
+    show_correct: bool,
+    *,
+    question_rtl: bool,
+    question_text: str,
+) -> None:
+    lines = _split_display_lines(text)
     mark = " ✓" if show_correct else ""
     color = COLOR_CORRECT_TEXT if show_correct else (51, 65, 85)
     anchor = first_non_empty_line(lines)
@@ -739,19 +786,20 @@ def build_exam_pdf_bytes(
     _write_cover(
         pdf, exam, layout, course_name, len(ordered), total_points, include_answers=include_answers
     )
-    probe = _HeightProbe(layout)
+    probe = _probe_for(pdf)
     index = 0
     for group in group_questions_by_section(ordered, parts):
         section = by_section.get(group[0].section_id)
         if section:
+            count = len(group)
             header_h = probe.height(
-                lambda p, s=section, n=len(group): _write_section_header(p, layout, s, n), pdf.w
+                lambda p, s=section, n=count: _write_section_header(p, layout, s, n), pdf.w
             )
             first_h = _question_height(
                 probe, pdf, layout, index + 1, group[0], include_answers=include_answers
             )
             _keep_together(pdf, header_h + 3 + first_h)
-            _write_section_header(pdf, layout, section, len(group))
+            _write_section_header(pdf, layout, section, count)
         for question in group:
             index += 1
             _write_question(

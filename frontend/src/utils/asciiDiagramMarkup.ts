@@ -1,12 +1,14 @@
 import type { MarkedTextSegment } from "./codeBlockMarkup";
 
 const DIAGRAM_CHARS_RE = /^[\s\d/\\|+\-_.^v<>]*$/;
+/** Ligne de nœuds d'un arbre : un ou plusieurs nombres séparés par des espaces (« 10   30 »). */
+const NODES_LINE_RE = /^\d+(\s+\d+)*$/;
 
 function isDiagramSignalLine(line: string): boolean {
   const trimmed = line.trim();
   if (!trimmed || !DIAGRAM_CHARS_RE.test(line)) return false;
   if (/[/\\]/.test(line)) return true;
-  return /^\d+$/.test(trimmed);
+  return NODES_LINE_RE.test(trimmed);
 }
 
 type LineKind = "text" | "diagram" | "blank";
@@ -28,7 +30,7 @@ function classifyLines(lines: string[]): LineKind[] {
 function isValidDiagramBlock(lines: string[]): boolean {
   if (lines.length === 0) return false;
   const hasBranch = lines.some((line) => /[/\\]/.test(line));
-  const hasNumber = lines.some((line) => /^\s*\d+\s*$/.test(line));
+  const hasNumber = lines.some((line) => NODES_LINE_RE.test(line.trim()));
   return hasBranch && hasNumber;
 }
 

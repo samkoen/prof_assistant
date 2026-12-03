@@ -28,6 +28,9 @@ OBJECT_CHAR = "\ufffc"
 SCRIPT_SCALE = 0.7
 FORMULA_PAD = 0.6
 CELL_PAD = 1.5
+CODE_SCALE = 0.9
+CODE_PAD = 1.5
+CODE_BG = (241, 245, 249)
 
 # Même règle que MATH_RE dans frontend/src/utils/latexMarkup.ts.
 _MATH_RE = re.compile(r"\$\$([\s\S]+?)\$\$|(?<![\\$])\$(?=[^\s$])([^$\n]*?[^\s$\\])\$(?![\d$])")
@@ -51,10 +54,15 @@ class Atom:
     bold: bool = False
     vpos: VPos = ""
     formula: Formula | None = None
+    mono: bool = False  # `code` dans la ligne, en Courier
 
     @property
     def is_space(self) -> bool:
         return self.formula is None and self.char == " "
+
+    @property
+    def style_key(self) -> tuple:
+        return ("f",) if self.formula is not None else (self.bold, self.vpos, self.mono)
 
 
 @dataclass
@@ -72,7 +80,7 @@ class Line:
 
 @dataclass
 class Block:
-    kind: Literal["line", "display", "table"]
+    kind: Literal["line", "display", "table", "code"]
     text: str = ""
     rows: list[list[str]] = field(default_factory=list)
 
@@ -80,9 +88,98 @@ class Block:
 # --- Découpage d'un champ en blocs ------------------------------------------------------------
 
 
+CODE_FENCE = "```"
+_DIAGRAM_CHARS = re.compile(r"^[\s\d/\\|+\-_.^v<>]*$")
+# Ligne de nœuds d'un arbre : un ou plusieurs nombres séparés par des espaces (« 10   30 »).
+_NODES_LINE = re.compile(r"^\d+(\s+\d+)*$")
+
+
 def split_blocks(text: str) -> list[Block]:
-    """Lignes de texte, formules centrées `$$ … $$` (même sur plusieurs lignes) et tableaux Markdown."""
-    lines = (text or "").split("\n")
+    """Blocs ``` et schémas ASCII (même règles que l'écran), formules centrées `$$ … $$`, tableaux, lignes."""
+    blocks: list[Block] = []
+    for kind, content in _code_segments(text or ""):
+        if kind == "code":
+            blocks.append(Block("code", text=content))
+        else:
+            blocks += _text_blocks(content)
+    return blocks
+
+
+def _code_segments(text: str) -> list[tuple[str, str]]:
+    """Comme parseDisplayTextSegments (frontend/src/utils/codeBlockMarkup.ts)."""
+    out: list[tuple[str, str]] = []
+    pos = 0
+    while True:
+        start = text.find(CODE_FENCE, pos)
+        end = text.find(CODE_FENCE, start + len(CODE_FENCE)) if start >= 0 else -1
+        if start < 0 or end < 0:
+            tail = text[pos:]
+            out += _diagram_segments(tail.removeprefix("\n") if pos else tail)
+            return [seg for seg in out if seg[0] == "code" or seg[1] != ""]
+        out += _diagram_segments(_trim_newline(text[pos:start]))
+        out.append(("code", _trim_newline(text[start + len(CODE_FENCE) : end])))
+        pos = end + len(CODE_FENCE)
+
+
+def _trim_newline(chunk: str) -> str:
+    """Le saut de ligne collé à une clôture ``` ne fait pas une ligne vide."""
+    return chunk.removeprefix("\n").removesuffix("\n")
+
+
+def _is_diagram_line(line: str) -> bool:
+    if not line.strip() or not _DIAGRAM_CHARS.match(line):
+        return False
+    return bool(re.search(r"[/\\]", line)) or bool(_NODES_LINE.match(line.strip()))
+
+
+def _diagram_segments(text: str) -> list[tuple[str, str]]:
+    """Comme splitTextForAsciiDiagrams (frontend/src/utils/asciiDiagramMarkup.ts) : arbres `/ \\` avec nombres."""
+    if not text:
+        return []
+    lines = text.split("\n")
+    kinds = ["blank" if not l.strip() else "diagram" if _is_diagram_line(l) else "text" for l in lines]
+    for i, kind in enumerate(kinds):
+        if kind != "blank":
+            continue
+        prev = next((k for k in reversed(kinds[:i]) if k != "blank"), None)
+        nxt = next((k for k in kinds[i + 1 :] if k != "blank"), None)
+        if prev == "diagram" and nxt == "diagram":
+            kinds[i] = "diagram"
+    out: list[tuple[str, str]] = []
+    text_buf: list[str] = []
+    diagram_buf: list[str] = []
+
+    def flush_text() -> None:
+        if text_buf:
+            out.append(("text", "\n".join(text_buf)))
+            text_buf.clear()
+
+    def flush_diagram() -> None:
+        if not diagram_buf:
+            return
+        has_branch = any(re.search(r"[/\\]", l) for l in diagram_buf)
+        has_number = any(_NODES_LINE.match(l.strip()) for l in diagram_buf)
+        if has_branch and has_number:
+            flush_text()
+            out.append(("code", "\n".join(diagram_buf)))
+        else:
+            text_buf.extend(diagram_buf)
+        diagram_buf.clear()
+
+    for line, kind in zip(lines, kinds):
+        if kind in ("diagram", "blank"):
+            flush_text()
+            diagram_buf.append(line)
+            continue
+        flush_diagram()
+        text_buf.append(line)
+    flush_diagram()
+    flush_text()
+    return out or [("text", text)]
+
+
+def _text_blocks(text: str) -> list[Block]:
+    lines = text.split("\n")
     blocks: list[Block] = []
     i = 0
     while i < len(lines):
@@ -169,13 +266,18 @@ class RichText:
         return out
 
     def _text_atoms(self, text: str, style: TextStyle) -> list[Atom]:
-        """`**gras**`, `\\x` (caractère littéral), `n^2` / `x_{i}` (exposant / indice, comme avant)."""
+        """`**gras**`, `` `code` ``, `\\x` (caractère littéral), `n^2` / `x_{i}` (exposant / indice, comme avant)."""
         out: list[Atom] = []
         opened = False
         bold = style.bold
         i = 0
         while i < len(text):
             ch = text[i]
+            close = text.find("`", i + 1) if ch == "`" else -1
+            if close > i + 1:
+                out += [Atom(c, bold, mono=_latin1(c)) for c in text[i + 1 : close]]
+                i = close + 1
+                continue
             if text.startswith("**", i) and (opened or "**" in text[i + 2 :]):
                 opened = not opened
                 bold = style.bold or opened
@@ -199,9 +301,10 @@ class RichText:
 
     # Mesures
 
-    def _set_font(self, bold: bool, vpos: VPos, style: TextStyle) -> None:
-        size = style.size * (SCRIPT_SCALE if vpos else 1)
-        self.pdf.set_font(self.family, style="B" if bold else "", size=size)
+    def _set_font(self, atom: Atom, style: TextStyle) -> None:
+        size = style.size * (SCRIPT_SCALE if atom.vpos else 1)
+        family = "Courier" if atom.mono else self.family
+        self.pdf.set_font(family, style="B" if atom.bold else "", size=size)
 
     def _chunk_width(self, atoms: list[Atom], style: TextStyle) -> float:
         width = 0.0
@@ -210,7 +313,7 @@ class RichText:
             if first.formula is not None:
                 width += sum(a.formula.width for a in chunk)
                 continue
-            self._set_font(first.bold, first.vpos, style)
+            self._set_font(first, style)
             width += self.pdf.get_string_width("".join(a.char for a in chunk))
         return width
 
@@ -288,7 +391,8 @@ class RichText:
                 continue
             rtl_run = level % 2 == 1
             chars = [a.char for a, _ in run]
-            text = "".join(reversed(chars) if rtl_run else chars)
+            # HarfBuzz attend l'ordre logique ; Courier (sans mise en forme) se dessine dans l'ordre visuel.
+            text = "".join(reversed(chars) if rtl_run and not atom.mono else chars)
             cursor += self._draw_text(text, atom, rtl_run, cursor, baseline, style)
         self.pdf.set_text_shaping(use_shaping_engine=True, direction=None)
 
@@ -296,9 +400,12 @@ class RichText:
         self, text: str, atom: Atom, rtl: bool, x: float, baseline: float, style: TextStyle
     ) -> float:
         pdf = self.pdf
-        self._set_font(atom.bold, atom.vpos, style)
+        self._set_font(atom, style)
         pdf.set_text_color(*style.color)
-        pdf.set_text_shaping(use_shaping_engine=True, direction="rtl" if rtl else "ltr")
+        if atom.mono:  # police de base : pas de mise en forme HarfBuzz
+            pdf.set_text_shaping(use_shaping_engine=False)
+        else:
+            pdf.set_text_shaping(use_shaping_engine=True, direction="rtl" if rtl else "ltr")
         width = pdf.get_string_width(text)
         base_fs = _pt_to_mm(style.size)
         shift = {"sup": -0.35 * base_fs, "sub": 0.18 * base_fs}.get(atom.vpos, 0.0)
@@ -309,6 +416,7 @@ class RichText:
             pdf.cell(w=width, h=fs, text=text)
         finally:
             pdf.c_margin = margin
+            _restore_main_font(pdf)
         return width
 
     def _draw_formula(self, formula: Formula, x: float, baseline: float) -> None:
@@ -344,13 +452,6 @@ class RichText:
                 self.draw_line(line, x + max(0.0, offset), top, style)
                 self.pdf.set_xy(self.pdf.l_margin, top + line.height)
 
-    def paragraph_height(self, text: str, *, width: float, rtl: bool, style: TextStyle) -> float:
-        return sum(
-            line.height
-            for part in (text or "").split("\n")
-            for line in self.layout(part, width, rtl=rtl, style=style)
-        )
-
     def display(self, tex: str, *, x: float, width: float, style: TextStyle) -> None:
         """Formule centrée sur sa propre ligne ; texte brut si ziamath ne la lit pas."""
         formula = pdf_math.render(tex, style.size, True, style.color)
@@ -365,12 +466,63 @@ class RichText:
         self.pdf.image(BytesIO(formula.svg), x=x + (width - w) / 2, y=top + FORMULA_PAD, w=w)
         self.pdf.set_xy(self.pdf.l_margin, top + height)
 
-    def display_height(self, tex: str, *, width: float, style: TextStyle) -> float:
-        formula = pdf_math.render(tex, style.size, True, style.color)
-        if formula is None:
-            return self.paragraph_height(f"$${tex}$$", width=width, rtl=False, style=style)
-        scale = min(1.0, width / formula.width) if formula.width else 1.0
-        return formula.height * scale + 2 * FORMULA_PAD
+    # Blocs de code et schémas ASCII : chasse fixe, de gauche à droite, fond gris (comme l'écran)
+
+    def _code_lines(self, text: str, width: float, style: TextStyle) -> list[tuple[str, bool]]:
+        """(ligne, police à chasse fixe ?) ; coupe les lignes trop longues sans toucher aux espaces."""
+        out: list[tuple[str, bool]] = []
+        for raw in text.split("\n"):
+            mono = _latin1(raw)
+            self._set_code_font(mono, style)
+            line = raw
+            while line and self.pdf.get_string_width(line) > width:
+                cut = len(line) - 1
+                while cut > 1 and self.pdf.get_string_width(line[:cut]) > width:
+                    cut -= 1
+                out.append((line[:cut], mono))
+                line = line[cut:]
+            out.append((line, mono))
+        return out
+
+    def _set_code_font(self, mono: bool, style: TextStyle) -> None:
+        size = style.size * CODE_SCALE
+        if mono:
+            self.pdf.set_font("Courier", size=size)
+        else:
+            self.pdf.set_font(self.family, size=size)
+
+    def code(self, text: str, *, x: float, width: float, style: TextStyle) -> None:
+        pdf = self.pdf
+        line_h = _pt_to_mm(style.size * CODE_SCALE) * 1.35
+        lines = self._code_lines(text, width - 2 * CODE_PAD, style)
+        pdf.ln(1)
+        total = len(lines) * line_h + 2 * CODE_PAD
+        if total <= pdf.page_break_trigger - pdf.t_margin:  # schéma entier sur une page s'il y tient
+            self._new_page_if_needed(total)
+        for n, (line, mono) in enumerate(lines):
+            top_pad = CODE_PAD if n == 0 else 0
+            bottom_pad = CODE_PAD if n == len(lines) - 1 else 0
+            height = top_pad + line_h + bottom_pad
+            self._new_page_if_needed(height)
+            top = pdf.get_y()
+            pdf.set_fill_color(*CODE_BG)
+            pdf.rect(x, top, width, height, style="F")
+            self._set_code_font(mono, style)
+            pdf.set_text_color(*style.color)
+            if mono:  # police de base : pas de mise en forme HarfBuzz
+                pdf.set_text_shaping(use_shaping_engine=False)
+            else:
+                pdf.set_text_shaping(use_shaping_engine=True, direction="ltr")
+            pdf.set_xy(x + CODE_PAD, top + top_pad)
+            margin, pdf.c_margin = pdf.c_margin, 0
+            try:
+                pdf.cell(w=width - 2 * CODE_PAD, h=line_h, text=line)
+            finally:
+                pdf.c_margin = margin
+                _restore_main_font(pdf)
+            pdf.set_xy(pdf.l_margin, top + height)
+        pdf.set_text_shaping(use_shaping_engine=True, direction=None)
+        pdf.ln(1)
 
     # Tableaux
 
@@ -434,9 +586,25 @@ class RichText:
             pdf.set_xy(pdf.l_margin, top + height)
         pdf.ln(1)
 
-    def table_height(self, rows: list[list[str]], *, width: float, rtl: bool, style: TextStyle) -> float:
-        _, laid = self._table_layout(rows, width, rtl, style)
-        return sum(height for _, height, _ in laid) + 2
+
+
+def _restore_main_font(pdf: FPDF) -> None:
+    """Après un glyphe de la police de repli (✓), fpdf2 2.8 laisse `current_font` sur celle-ci
+    alors que `font_family` n'a pas changé : `set_font` ne la remplace plus, et la suite
+    sortirait en STIX, sans hébreu."""
+    key = pdf.font_family + pdf.font_style
+    if key in pdf.fonts and pdf.current_font is not pdf.fonts[key]:
+        pdf.current_font = pdf.fonts[key]
+        pdf.current_font_is_set_on_page = False
+
+
+def _latin1(text: str) -> bool:
+    """Courier (police de base du PDF) ne connaît que le latin-1."""
+    try:
+        text.encode("latin-1")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def _header_style(style: TextStyle) -> TextStyle:
@@ -461,13 +629,9 @@ def _read_script(text: str, start: int) -> tuple[str, int] | None:
 def _style_chunks(atoms: list[Atom]) -> list[list[Atom]]:
     chunks: list[list[Atom]] = []
     for atom in atoms:
-        key = ("f",) if atom.formula is not None else (atom.bold, atom.vpos)
-        if chunks:
-            prev = chunks[-1][0]
-            prev_key = ("f",) if prev.formula is not None else (prev.bold, prev.vpos)
-            if prev_key == key:
-                chunks[-1].append(atom)
-                continue
+        if chunks and chunks[-1][0].style_key == atom.style_key:
+            chunks[-1].append(atom)
+            continue
         chunks.append([atom])
     return chunks
 
@@ -525,11 +689,10 @@ def _visual_order(levels: list[int]) -> list[int]:
 def _runs(visual: list[tuple[Atom, int]]) -> list[list[tuple[Atom, int]]]:
     runs: list[list[tuple[Atom, int]]] = []
     for atom, level in visual:
-        key = ("f",) if atom.formula is not None else (atom.bold, atom.vpos, level % 2)
         if runs:
             prev, prev_level = runs[-1][0]
-            prev_key = ("f",) if prev.formula is not None else (prev.bold, prev.vpos, prev_level % 2)
-            if key == prev_key:
+            same_dir = atom.formula is not None or prev_level % 2 == level % 2
+            if prev.style_key == atom.style_key and same_dir:
                 runs[-1].append((atom, level))
                 continue
         runs.append([(atom, level)])

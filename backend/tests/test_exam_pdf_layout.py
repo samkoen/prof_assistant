@@ -3,6 +3,7 @@
 from io import BytesIO
 from types import SimpleNamespace
 
+from app.services import exam_pdf
 from app.services.exam_pdf import build_exam_pdf_bytes
 from app.utils.text_direction import exam_content_is_rtl, text_looks_hebrew
 from pypdf import PdfReader
@@ -62,9 +63,19 @@ def test_question_taller_than_a_page_is_still_printed_whole():
     pages = _pages_text(build_exam_pdf_bytes(_exam(), questions))
     text = "\n".join(pages)
     assert "Ligne 79 de l'enonce" in text
-    first = next(i for i, page in enumerate(pages) if "Q1END" in page)
-    tall = next(i for i, page in enumerate(pages) if "Q2START" in page)
-    assert tall == first, "une question plus haute qu'une page ne doit pas laisser une page vide"
+    assert all("enonce" in page or "Q1END" in page for page in pages), "aucune page sans question"
+
+
+def test_tall_question_near_the_bottom_starts_on_a_new_page():
+    pdf = exam_pdf._create_pdf(exam_pdf.PdfLayout(lang="fr", rtl=False))
+    pdf.add_page()
+    page_h = pdf.page_break_trigger - pdf.t_margin
+    pdf.set_y(pdf.page_break_trigger - 0.2 * page_h)
+    exam_pdf._keep_together(pdf, 2 * page_h)
+    assert pdf.page == 2
+    pdf.set_y(pdf.t_margin + 0.3 * page_h)
+    exam_pdf._keep_together(pdf, 2 * page_h)
+    assert pdf.page == 2, "assez de place : la question commence ici"
 
 
 def test_latex_commands_do_not_count_as_latin_letters():

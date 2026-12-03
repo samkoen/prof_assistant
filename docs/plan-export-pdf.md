@@ -66,7 +66,20 @@ Conséquence : les formules dans une ligne et le bidi demandent le même travail
 - Coût : 80 questions, 2,8 s (1,4 s avant la phase 0).
 - Tests : `backend/tests/test_pdf_rich_text.py`, dont un qui échoue si `write_html` est appelé.
 
-Reste pour clore la phase 0 : vérifier sur de vrais examens (copie de la base de production ou examens fournis par un enseignant), avec images ; blocs de code ```` ``` ```` toujours imprimés ligne à ligne comme avant.
+### Clôture de la phase 0
+
+- **Blocs de code** ```` ``` ```` et **schémas ASCII** : fond gris, Courier, de gauche à droite, comme l'écran ; une ligne non latine (commentaire en hébreu) prend la police du PDF. Un schéma qui tient sur une page n'est pas coupé.
+- **Code dans la ligne** `` `…` `` : Courier, sans les accents graves (vu sur l'examen 41 de la base locale).
+- **Arbres ASCII** : une ligne de plusieurs nœuds (« 10   30 ») coupait l'arbre en morceaux, **à l'écran comme dans le PDF** (examen 22). Règle corrigée des deux côtés (`asciiDiagramMarkup.ts`, `pdf_rich_text.py`), tests des deux côtés.
+- **Réponses** : gardées entières sur une page (lettre comprise) ; le fond vert d'une bonne réponse a sa hauteur réelle (il débordait sur le pied de page).
+- **Question plus haute qu'une page** : commence page suivante s'il reste moins de 40 % de la page.
+- **fpdf2** : après un glyphe de la police de repli (✓), la police principale n'était plus resélectionnée (la suite sortait en STIX, sans hébreu) ; corrigé dans `pdf_rich_text.py`.
+- **Vérification** : les 35 examens de la base locale (sujet et corrigé, 70 PDF) sortent sans erreur, 1,2 s au plus.
+
+Limites connues :
+
+- Aucune formule ni tableau dans les examens de la base locale : ces deux points ne sont vérifiés que sur des exemples construits.
+- Réponse en chiffres seuls dans une question en hébreu (« 0 1 4 ») : affichée « 4 1 0 », à l'écran comme dans le PDF (sens droite-à-gauche imposé par `contentDirForOptionText`). Non traité ici.
 
 ## 4. Phase 1 — Dialogue d'export et entête
 

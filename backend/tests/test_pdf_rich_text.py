@@ -32,6 +32,50 @@ def test_split_blocks_finds_display_math_and_tables():
     assert blocks[3].rows == [["x", "y"], ["1", "2"]]
 
 
+def test_split_blocks_finds_code_fences_like_the_screen():
+    text = "מה מדפיסה התוכנית?\n```\nfor i in range(3):\n    print(i)\n```\nבחרו."
+    blocks = split_blocks(text)
+    assert [b.kind for b in blocks] == ["line", "code", "line"]
+    assert blocks[1].text == "for i in range(3):\n    print(i)"
+
+
+def test_split_blocks_detects_ascii_trees_like_the_screen():
+    blocks = split_blocks("העץ:\n  8\n / \\\n3\nסוף")
+    assert [b.kind for b in blocks] == ["line", "code", "line"]
+    assert blocks[1].text == "  8\n / \\\n3"
+
+
+def test_ascii_tree_with_several_nodes_per_line_stays_whole():
+    tree = "    30\n   /  \\\n  20    40\n /\n10"
+    blocks = split_blocks(f"Soit l'arbre :\n{tree}\nQue se passe-t-il ?")
+    assert [(b.kind, b.text) for b in blocks] == [
+        ("line", "Soit l'arbre :"),
+        ("code", tree),
+        ("line", "Que se passe-t-il ?"),
+    ]
+    assert all(b.kind == "line" for b in split_blocks("Réponse :\n1 3 6 8 10"))
+
+
+def test_fallback_glyph_does_not_leave_the_symbol_font_active(rich):
+    pdf = rich.pdf
+    rich.paragraph("א. ✓", x=20, width=170, align="R", rtl=True, style=TextStyle())
+    assert pdf.current_font is pdf.fonts[pdf.font_family + pdf.font_style]
+
+
+def test_inline_code_drops_backticks_and_uses_courier(rich):
+    (line,) = rich.layout("relation `h = O(n!)` ici", 500, rtl=False, style=TextStyle())
+    text = "".join(a.char for a in line.atoms)
+    assert text == "relation h = O(n!) ici"
+    assert [a.mono for a in line.atoms if a.char == "O"] == [True]
+    rich.paragraph("relation `h = O(n!)` ici", x=20, width=170, align="L", rtl=False, style=TextStyle())
+
+
+def test_code_block_wraps_long_lines(rich):
+    lines = rich._code_lines("x = " + "1" * 300, 80, TextStyle())
+    assert len(lines) > 1
+    assert "".join(line for line, _ in lines) == "x = " + "1" * 300
+
+
 def test_inline_dollars_stay_in_the_line():
     assert [b.kind for b in split_blocks("Prix 5$ et $x$ ici")] == ["line"]
 
