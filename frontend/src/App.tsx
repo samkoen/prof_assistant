@@ -32,6 +32,7 @@ const TeacherCoursesPage = lazy(() => import("./pages/teacher/TeacherCoursesPage
 const TeacherCourseStudentsPage = lazy(() => import("./pages/teacher/TeacherCourseStudentsPage"));
 const TeacherCourseExamsPage = lazy(() => import("./pages/teacher/TeacherCourseExamsPage"));
 const TeacherExamResultsPage = lazy(() => import("./pages/teacher/TeacherExamResultsPage"));
+const TeacherExamScanPage = lazy(() => import("./pages/teacher/TeacherExamScanPage"));
 const TeacherEnrollmentsPage = lazy(() => import("./pages/teacher/TeacherEnrollmentsPage"));
 const TeacherCatalogCoursesPage = lazy(() => import("./pages/teacher/TeacherCatalogCoursesPage"));
 const TeacherSharesPage = lazy(() => import("./pages/teacher/TeacherSharesPage"));
@@ -103,6 +104,7 @@ export default function App() {
             <Route path="/teacher/exams" element={<TeacherExamsPage />} />
             <Route path="/teacher/exams/new" element={<TeacherExamCreatePage />} />
             <Route path="/teacher/exams/:examId/edit" element={<TeacherExamEditorPage />} />
+            <Route path="/teacher/exams/:examId/scan" element={<TeacherExamScanPage />} />
           </Route>
 
           <Route element={<ProtectedRoute roles={["student"]} />}>

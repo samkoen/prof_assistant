@@ -220,7 +220,7 @@ Limites connues :
 - Les fichiers sont régénérés à chaque téléchargement (environ 1,3 s par version) ; rien n'est mis en cache.
 - Une question ajoutée après le tirage est imprimée à la fin (et signalée par l'alerte), sans entrée dans le corrigé figé.
 
-## 6. Phase 3 — Scan et notation automatique (plus tard)
+## 6. Phase 3 — Scan et notation automatique
 
 ### Parcours
 
@@ -250,6 +250,37 @@ Limites connues :
 - Questions ouvertes : zone « points attribués » sur la feuille de réponses, remplie par l'enseignant, ou saisie dans l'application.
 
 Critère de fin : 30 feuilles scannées d'un coup, notes calculées, et moins d'une feuille sur dix à vérifier à la main.
+
+### Décisions de l'utilisateur (2026-12-03)
+
+- Analyse **dans le navigateur** de l'enseignant : aucun traitement d'image sur le serveur tant que Render reste à 512 Mo.
+- Copie papier et copie en ligne du même élève : **la copie papier compte** (la première feuille validée efface les réponses et appréciations en ligne de la tentative).
+- Images **conservées**, dans PostgreSQL (table à part `exam_scan_images`, JPEG gris redressé d'environ 100 à 200 Ko), pour pouvoir les déplacer plus tard vers un stockage objet sans toucher au reste. Supprimées avec l'examen ou avec la tentative.
+- Questions ouvertes : points **saisis dans l'application** (tableau élève × question).
+- Élève (D2 (c)) : choisi par l'enseignant dans la liste du groupe, d'après le nom écrit sur la feuille. Pas de lecture automatique du nom pour l'instant.
+
+### Avancement (2026-12-03, branche `feature/pdf-scan`)
+
+**Fait**
+
+- **Lecteur** (`frontend/src/utils/omr.ts`, `scanSource.ts`) : PDF rendu par pdf.js à 150 dpi ou photo réduite, QR lu par jsQR (il donne la position approximative et le sens de la page, même à l'envers), puis recherche des 4 carrés de coin et homographie mm → pixels. Pour chaque case : part de pixels sombres à l'intérieur (`fill`, bord imprimé exclu) et dans les bandes au-dessus et au-dessous (`ring`, case entourée pour annuler ; les deux bandes doivent être sombres, sinon c'est le cercle d'une ligne voisine). Page redressée en A4 à 5 px/mm, envoyée en JPEG gris.
+- **Décision côté serveur** (`app/services/scan_sheets.py`, `read_row`) : cochée ≥ 0,40 ; vide ≤ 0,15 ; entre les deux → `doubtful` ; deux cases sur une question à réponse unique → `several` ; case entourée → `circled` ; lecture absente → `unread`. Les seuils sont au même endroit et testés.
+- **Données** (migration `039`) : `exam_scan_sheets` (version, numéro de feuille, élève et groupe choisis, `detected`, `answers` corrigées, `flags`, `fill`, `attempt_id`, `validated_at`) et `exam_scan_images`. Pas de table de lots : une feuille suffit comme unité.
+- **API** (`app/routers/scan_sheets.py`, enseignant et administrateur) : `GET /exams/{id}/scan-layout` (positions des cases par version et par feuille, calculées avec `layout_sheets`), `GET /exams/{id}/scan-students`, `GET|POST /exams/{id}/scan-sheets`, `GET /scan-sheets/{id}/image`, `PATCH /scan-sheets/{id}` (réponses, élève), `POST /scan-sheets/{id}/validate`, `DELETE /scan-sheets/{id}`, `GET /exams/{id}/paper-grades`, `PUT /attempts/{id}/paper-open-scores`.
+- **Validation** : crée ou reprend la tentative de l'élève dans le groupe, remplace les réponses des questions de la feuille, note avec le calcul existant (`recalculate_attempt_score`). Une même feuille (version, numéro) validée une seconde fois pour l'élève remplace la première. Refusée si des questions restent à vérifier, sans élève, ou si les notes du groupe sont verrouillées. Une correction après validation met la note à jour.
+- **Points des questions ouvertes** : enregistrés comme `OpenAnswerEvaluation` (`for_practice = false`, appréciation vide), donc vus par la note et les résultats existants.
+- **Écran** `/teacher/exams/:id/scan` (menu de l'examen « סריקת גיליונות תשובות », et lien sous « הדפסות קודמות ») : choix des fichiers, progression, pages non lues avec la raison, liste des feuilles (à vérifier d'abord), « אישור כל המוכנים », revue (image redressée avec les cases lues, clic sur une case ou une lettre pour corriger, « התשובה נכונה » pour confirmer une question signalée, choix de l'élève), onglet des questions ouvertes.
+- **Suppression** : feuilles et images supprimées avec l'examen et avec la tentative (élève supprimé, examen retiré d'un groupe) ; feuilles non validées détachées d'un élève ou d'un groupe supprimé.
+- **Tests** : `tests/test_scan_reading.py` (7), `tests/integration/test_scan_sheets.py` (3, dont la suppression avec clés étrangères actives) ; `omr.test.ts` (7, pages tournées, à l'envers, case entourée, coin manquant) et `scanReview.test.ts` (6).
+- **Vérifié dans le navigateur** sur l'examen local 64 : PDF simulé de deux feuilles remplies, tournées de 1,5° et -1° et décalées ; feuille A lue sans erreur, feuille B signalée exactement sur la case à moitié remplie et la case entourée ; correction, choix de l'élève, validation, 45 points saisis sur la question ouverte → 63 / 78 dans les résultats du groupe. Environ 4 s par page dans le panneau du navigateur.
+
+**Limites connues**
+
+- Pas encore essayé sur de vrais scans ou photos de téléphone : seuils à ajuster sur un premier paquet réel (photo de travers ou ombrée : seuil global d'Otsu, pas de seuil local).
+- Un QR illisible rejette la page : pas de saisie manuelle de la version pour l'instant.
+- Pas de second avis Gemini sur les cases douteuses ; pas de lecture du nom écrit à la main.
+- La lecture se fait page par page dans le fil principal du navigateur (pas de Web Worker) : un paquet de 30 pages prend environ deux minutes.
+- Supprimer une feuille validée garde la note de l'élève (choix voulu, rappelé dans l'écran).
 
 ## 7. Décisions ouvertes
 

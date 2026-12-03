@@ -36,7 +36,9 @@ from app.services.question_media import copy_image_url_for_duplicate
 
 async def delete_attempt_records(attempt: StudentExamAttempt, db: AsyncSession) -> None:
     from app.services.ai_tutor_store import delete_tutor_rows
+    from app.services.scan_sheets import delete_scans_for_attempt
 
+    await delete_scans_for_attempt(attempt.id, db)
     await _delete_attempt_task_rows(attempt.id, db)
     await delete_tutor_rows(db, attempt_id=attempt.id)
     for answer in (
@@ -373,6 +375,9 @@ async def _delete_exam_side_rows(exam_id: int, db: AsyncSession) -> None:
 
 async def _delete_paper_sets(exam_id: int, db: AsyncSession) -> None:
     """Tirages papier de l'examen et leurs versions (sinon la clé étrangère bloque la suppression)."""
+    from app.services.scan_sheets import delete_scans_for_exam
+
+    await delete_scans_for_exam(exam_id, db)
     set_ids = select(ExamPaperSet.id).where(ExamPaperSet.exam_id == exam_id)
     await db.execute(delete(ExamPaperVersion).where(ExamPaperVersion.set_id.in_(set_ids)))
     await db.execute(delete(ExamPaperSet).where(ExamPaperSet.exam_id == exam_id))

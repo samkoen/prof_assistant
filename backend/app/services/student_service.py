@@ -9,6 +9,7 @@ from app.models.enums import UserRole
 from app.models.notification import Notification
 from app.models.user import User
 from app.services.exam_lifecycle import delete_attempt_records
+from app.services.scan_sheets import forget_scan_student
 
 
 async def delete_student_account(db: AsyncSession, student: User) -> None:
@@ -17,6 +18,7 @@ async def delete_student_account(db: AsyncSession, student: User) -> None:
     ).scalars()
     for attempt in attempts:
         await delete_attempt_records(attempt, db)
+    await forget_scan_student(student.id, db)
 
     enrollments = (
         await db.execute(select(CourseEnrollment).where(CourseEnrollment.student_id == student.id))
