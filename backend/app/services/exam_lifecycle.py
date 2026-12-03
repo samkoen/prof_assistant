@@ -25,6 +25,7 @@ from app.models.exam_gemini_generation import (
 )
 from app.models.exam_gemini_source import ExamGeminiSource
 from app.models.notification import Notification
+from app.models.paper_set import ExamPaperSet, ExamPaperVersion
 from app.models.task import TaskProof, TaskReview, TaskStep
 from app.services.catalog_scope import catalog_item_matches_offering
 from app.services.exam_kind import apply_exam_kind, exam_kind_value, is_task, is_tirgoul
@@ -367,6 +368,14 @@ async def _delete_exam_side_rows(exam_id: int, db: AsyncSession) -> None:
     await _delete_gemini_sources_for_exam(exam_id, db)
     await _clear_exam_notifications(exam_id, db)
     await db.execute(delete(ExamOfferingExclusion).where(ExamOfferingExclusion.exam_id == exam_id))
+    await _delete_paper_sets(exam_id, db)
+
+
+async def _delete_paper_sets(exam_id: int, db: AsyncSession) -> None:
+    """Tirages papier de l'examen et leurs versions (sinon la clé étrangère bloque la suppression)."""
+    set_ids = select(ExamPaperSet.id).where(ExamPaperSet.exam_id == exam_id)
+    await db.execute(delete(ExamPaperVersion).where(ExamPaperVersion.set_id.in_(set_ids)))
+    await db.execute(delete(ExamPaperSet).where(ExamPaperSet.exam_id == exam_id))
 
 
 async def delete_private_exams_on_offering(db: AsyncSession, offering_id: int) -> None:

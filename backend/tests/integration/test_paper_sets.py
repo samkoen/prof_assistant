@@ -5,6 +5,10 @@ from io import BytesIO
 
 import pytest
 from pypdf import PdfReader
+from sqlalchemy import func, select, text
+
+import app.database as database
+from app.models.paper_set import ExamPaperSet, ExamPaperVersion
 
 from tests.integration.conftest import ItEnv
 from tests.integration.exam_flow import create_draft_exam, teacher_catalog_and_offering
@@ -127,3 +131,38 @@ async def test_too_many_identical_versions_and_access(it_env: ItEnv):
     await login(client, STUDENT_EMAIL)
     assert (await client.get(f"/api/paper-sets/{created['id']}/download")).status_code == 403
     assert (await client.get(f"/api/exams/{exam_id}/paper-sets")).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_exam_with_a_paper_set_can_still_be_deleted(it_env: ItEnv):
+    client = it_env.client
+    await login(client, TEACHER_EMAIL)
+    catalog_id, _ = await teacher_catalog_and_offering(client)
+    exam = await create_draft_exam(client, catalog_id, title="טיוטה למחיקה")
+    await json_ok(
+        await client.post(
+            f"/api/exams/{exam['id']}/questions",
+            json={
+                "text": "שאלה",
+                "question_type": "single",
+                "points": 1,
+                "options": [{"text": f"{j}", "is_correct": j == 0, "order_index": j} for j in range(3)],
+            },
+        )
+    )
+    await json_ok(await client.post(f"/api/exams/{exam['id']}/paper-sets", json={"version_count": 2}))
+
+    async with database.async_session_maker() as db:
+        # SQLite n'applique les clés étrangères que sur demande ; PostgreSQL toujours.
+        await db.execute(text("PRAGMA foreign_keys=ON"))
+        await db.commit()
+    try:
+        deleted = await client.delete(f"/api/exams/{exam['id']}")
+        assert deleted.status_code in (200, 204), deleted.text
+    finally:
+        async with database.async_session_maker() as db:
+            await db.execute(text("PRAGMA foreign_keys=OFF"))
+            await db.commit()
+    async with database.async_session_maker() as db:
+        assert (await db.scalar(select(func.count()).select_from(ExamPaperSet))) == 0
+        assert (await db.scalar(select(func.count()).select_from(ExamPaperVersion))) == 0
