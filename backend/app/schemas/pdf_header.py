@@ -1,5 +1,7 @@
 """Entête des PDF d'examen : modèle de l'enseignant, champs propres à un examen, options d'export."""
 
+from datetime import datetime
+
 from pydantic import BaseModel, Field
 
 
@@ -59,6 +61,10 @@ class ExamPdfHeaderResponse(BaseModel):
     defaults: PdfHeaderFields
     overrides: PdfHeaderOverrides
     logo_url: str | None = None
+    # Valeurs par défaut des options de versions (phase 2).
+    shuffle_questions: bool = True
+    shuffle_options: bool = True
+    has_qcm: bool = False
 
 
 class ExamPdfExportBody(BaseModel):
@@ -66,3 +72,33 @@ class ExamPdfExportBody(BaseModel):
     color: bool = False
     # Absent : entête enregistrée (modèle + champs de l'examen).
     header: PdfHeaderFields | None = None
+
+
+class PaperSetCreateBody(BaseModel):
+    version_count: int = Field(default=1, ge=1, le=8)
+    shuffle_questions: bool = True
+    shuffle_options: bool = True
+    answer_sheet: bool = True
+    color: bool = False
+    header: PdfHeaderFields | None = None
+
+
+class PaperVersionResponse(BaseModel):
+    id: int
+    label: str
+    public_code: str
+
+
+class PaperSetResponse(BaseModel):
+    id: int
+    exam_id: int
+    created_at: datetime
+    version_count: int
+    shuffle_questions: bool
+    shuffle_options: bool
+    answer_sheet: bool
+    color: bool
+    title: str
+    # Vrai si les questions ont changé depuis le tirage : les corrigés figés ne correspondent plus.
+    exam_changed: bool
+    versions: list[PaperVersionResponse]

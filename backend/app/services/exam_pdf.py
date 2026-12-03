@@ -161,6 +161,7 @@ _COVER_LABELS = {
         "class_name": "כיתה:",
         "instructions": "הוראות:",
         "allowed_material": "חומר עזר מותר:",
+        "version": "גרסה {v}",
     },
     "fr": {
         "duration": "Durée : {n} min",
@@ -176,6 +177,7 @@ _COVER_LABELS = {
         "class_name": "Classe :",
         "instructions": "Consignes :",
         "allowed_material": "Matériel autorisé :",
+        "version": "Version {v}",
     },
     "ru": {
         "duration": "Длительность: {n} мин",
@@ -191,6 +193,7 @@ _COVER_LABELS = {
         "class_name": "Класс:",
         "instructions": "Инструкции:",
         "allowed_material": "Разрешённые материалы:",
+        "version": "Вариант {v}",
     },
     "en": {
         "duration": "Duration: {n} min",
@@ -206,6 +209,7 @@ _COVER_LABELS = {
         "class_name": "Class:",
         "instructions": "Instructions:",
         "allowed_material": "Allowed material:",
+        "version": "Version {v}",
     },
 }
 _STUDENT_FIELD_KEYS = ("name", "id_number", "class_name")
@@ -620,6 +624,7 @@ def _write_cover(
     *,
     include_answers: bool,
     logo: Path | None = None,
+    version_label: str | None = None,
 ) -> None:
     labels = _cover_labels(layout)
     palette = pdf.palette
@@ -627,6 +632,9 @@ def _write_cover(
     pdf.set_y(12)
     _write_institution_row(pdf, layout, header, logo)
     _write_title(pdf, layout, header.title)
+    if version_label:
+        version = labels["version"].format(v=version_label)
+        _write_text(pdf, version, layout, size=13, h=8, style="B", color=TEXT_COLOR, html_align="center")
     meta = _cover_meta(header, labels, question_count, total_points)
     _write_text(pdf, meta, layout, size=10, h=6, color=palette.muted, html_align="center")
     if header.teacher_name.strip():
@@ -655,24 +663,26 @@ def _write_cover(
 RUNNING_HEADER_Y = 8
 
 
-def _finish_pages(pdf: FPDF, layout: PdfLayout, title: str) -> None:
+def _finish_pages(pdf: FPDF, layout: PdfLayout, title: str, version_label: str | None = None) -> None:
     """Rappel d'entête (pages 2 et suivantes) et « page x / y », posés une fois le nombre de pages connu."""
     total = pdf.page
     current = pdf.page
     auto, margin = pdf.auto_page_break, pdf.b_margin
     pdf.set_auto_page_break(auto=False)
     prefix = _page_footer_prefix(layout.lang)
+    version = _cover_labels(layout)["version"].format(v=version_label) if version_label else ""
+    running = f"{title}  ·  {version}" if version else title
     for page in range(1, total + 1):
         pdf.page = page
         if page > 1:
             pdf.set_y(RUNNING_HEADER_Y)
-            _write_text(pdf, title, layout, size=8, h=5, color=pdf.palette.muted)
+            _write_text(pdf, running, layout, size=8, h=5, color=pdf.palette.muted)
             pdf.set_draw_color(*pdf.palette.border)
             pdf.set_line_width(0.2)
             y = pdf.get_y() + 0.5
             pdf.line(pdf.l_margin, y, pdf.w - pdf.r_margin, y)
         pdf.set_y(pdf.h - 14)
-        footer = f"{prefix} {page} / {total}"
+        footer = f"{prefix} {page} / {total}" + (f"  ·  {version}" if version else "")
         _write_text(pdf, footer, layout, size=9, h=8, color=pdf.palette.muted, html_align="center")
     pdf.page = current
     pdf.set_auto_page_break(auto=auto, margin=margin)
@@ -874,6 +884,46 @@ def _write_section_header(pdf: FPDF, layout: PdfLayout, section: ExamSection, co
         _write_text(pdf, rule, layout, size=10, h=6, style="B", color=(15, 23, 42))
 
 
+@dataclass(frozen=True)
+class _PaperQuestion:
+    """Question telle qu'imprimée dans une version : options dans l'ordre tiré."""
+
+    question: Question
+    options: list
+
+    def __getattr__(self, name: str):
+        return getattr(self.question, name)
+
+
+def _question_options(question) -> list:
+    if isinstance(question, _PaperQuestion):
+        return question.options
+    return sorted(question.options, key=lambda o: o.order_index)
+
+
+def _paper_questions(
+    questions: list[Question],
+    question_order: list[int] | None,
+    option_orders: dict[str, list[int]] | None,
+) -> list:
+    """Questions dans l'ordre de la version ; une question ou option ajoutée depuis le tirage va à la fin."""
+    if question_order is None:
+        return sorted(questions, key=lambda q: (q.order_index, q.id))
+    by_id = {q.id: q for q in questions}
+    rank = {qid: i for i, qid in enumerate(question_order)}
+    ordered = sorted(questions, key=lambda q: (rank.get(q.id, len(rank)), q.order_index, q.id))
+    result = []
+    for question in ordered:
+        order = (option_orders or {}).get(str(question.id))
+        if order is None:
+            result.append(question)
+            continue
+        option_rank = {oid: i for i, oid in enumerate(order)}
+        options = sorted(question.options, key=lambda o: (option_rank.get(o.id, len(option_rank)), o.order_index, o.id))
+        result.append(_PaperQuestion(by_id[question.id], options))
+    return result
+
+
 def _write_question_answers(
     pdf: FPDF,
     layout: PdfLayout,
@@ -882,8 +932,7 @@ def _write_question_answers(
     question_rtl: bool,
     q_text: str,
 ) -> None:
-    options = sorted(question.options, key=lambda o: o.order_index)
-    for i, opt in enumerate(options):
+    for i, opt in enumerate(_question_options(question)):
         _write_option_line(
             pdf,
             layout,
@@ -1006,10 +1055,16 @@ def build_exam_pdf_bytes(
     header: PdfHeaderFields | None = None,
     color: bool = True,
     logo: Path | None = None,
+    question_order: list[int] | None = None,
+    option_orders: dict[str, list[int]] | None = None,
+    version_label: str | None = None,
 ) -> bytes:
-    """`header` absent : titre, cours, durée et lignes nom / ת.ז. (ancien export)."""
+    """`header` absent : titre, cours, durée et lignes nom / ת.ז. (ancien export).
+
+    `question_order` / `option_orders` : ordre d'une version tirée ; `version_label` l'imprime.
+    """
     layout = _layout_for_exam(exam, questions)
-    ordered = sorted(questions, key=lambda q: (q.order_index, q.id))
+    ordered = _paper_questions(questions, question_order, option_orders)
     parts = sections or []
     by_section = {s.id: s for s in parts}
     total_points = exam_max_score({q.id: q for q in ordered}, scoring_rules(exam, parts))
@@ -1018,7 +1073,7 @@ def build_exam_pdf_bytes(
     pdf.numbered_at_end = True
     _write_cover(
         pdf, exam, layout, header, len(ordered), total_points,
-        include_answers=include_answers, logo=logo,
+        include_answers=include_answers, logo=logo, version_label=version_label,
     )
     probe = _probe_for(pdf)
     index = 0
@@ -1039,7 +1094,7 @@ def build_exam_pdf_bytes(
             _write_question(
                 pdf, layout, index, question, include_answers=include_answers, probe=probe
             )
-    _finish_pages(pdf, layout, header.title)
+    _finish_pages(pdf, layout, header.title, version_label)
     out = BytesIO()
     pdf.output(out)
     return out.getvalue()

@@ -1,4 +1,13 @@
-import type { ExamPdfHeader, PdfHeaderFields, PdfHeaderOverrides, PdfHeaderTemplate } from "../api/client";
+import type {
+  ExamPdfHeader,
+  PaperSetCreateBody,
+  PaperSetKind,
+  PdfHeaderFields,
+  PdfHeaderOverrides,
+  PdfHeaderTemplate,
+} from "../api/client";
+
+export const MAX_VERSIONS = 8;
 
 /** Champs repris d'un examen à l'autre (modèle de l'enseignant) ; les autres sont propres à l'examen. */
 export const TEMPLATE_KEYS = [
@@ -19,6 +28,11 @@ export type PdfExportForm = {
   color: boolean;
   /** Vrai : les champs du modèle modifiés ici deviennent le modèle pour les examens suivants. */
   saveTemplate: boolean;
+  versionCount: number;
+  shuffleQuestions: boolean;
+  shuffleOptions: boolean;
+  /** Feuille de réponses à cocher en dernière page (défaut : oui s'il y a des QCM). */
+  answerSheet: boolean;
 };
 
 function isTemplateKey(key: HeaderKey): key is TemplateKey {
@@ -35,7 +49,16 @@ export function initialPdfForm(data: ExamPdfHeader): PdfExportForm {
   for (const [key, value] of Object.entries(data.overrides) as [HeaderKey, unknown][]) {
     if (value !== null && value !== undefined) (header as Record<HeaderKey, unknown>)[key] = value;
   }
-  return { header, includeAnswers: false, color: false, saveTemplate: true };
+  return {
+    header,
+    includeAnswers: false,
+    color: false,
+    saveTemplate: true,
+    versionCount: 1,
+    shuffleQuestions: data.shuffle_questions,
+    shuffleOptions: data.shuffle_options,
+    answerSheet: data.has_qcm,
+  };
 }
 
 export function templateFromHeader(header: PdfHeaderFields): Omit<PdfHeaderTemplate, "logo_url"> {
@@ -77,4 +100,29 @@ export function parseDuration(raw: string): number | null {
   if (!trimmed) return 0;
   const value = Number(trimmed);
   return Number.isInteger(value) && value >= 0 && value <= 1440 ? value : null;
+}
+
+/**
+ * Un tirage enregistré est nécessaire dès qu'il y a plusieurs versions ou une feuille de réponses
+ * (son QR renvoie au tirage). Une seule version avec corrigé n'en a pas besoin.
+ */
+export function usesPaperSet(form: PdfExportForm): boolean {
+  return form.versionCount > 1 || (form.answerSheet && !form.includeAnswers);
+}
+
+export function paperSetBody(form: PdfExportForm): PaperSetCreateBody {
+  const several = form.versionCount > 1;
+  return {
+    version_count: form.versionCount,
+    // Une seule version : ordre de l'enseignant (la feuille de réponses suit cet ordre).
+    shuffle_questions: several && form.shuffleQuestions,
+    shuffle_options: several && form.shuffleOptions,
+    answer_sheet: form.answerSheet,
+    color: form.color,
+    header: form.header,
+  };
+}
+
+export function paperSetKind(form: PdfExportForm): PaperSetKind {
+  return form.includeAnswers ? "teacher" : "students";
 }

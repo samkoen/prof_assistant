@@ -15,6 +15,8 @@ from app.schemas.pdf_header import (
     PdfHeaderTemplateBody,
     PdfHeaderTemplateResponse,
 )
+from app.services.paper_draw import is_qcm
+from app.services.paper_sets import load_questions
 from app.services.question_media import media_type_for
 from app.services.pdf_header import (
     apply_overrides,
@@ -75,11 +77,15 @@ async def _exam_header(exam_id: int, user: User, db: AsyncSession) -> ExamPdfHea
     exam = await _get_teacher_exam(exam_id, user, db)
     template = template_response(await load_template(user.id, db), user)
     defaults = exam_header_defaults(exam, await course_name_for(exam, db), template)
+    questions = await load_questions(exam.id, db)
     return ExamPdfHeaderResponse(
         template=template,
         defaults=defaults,
         overrides=exam_overrides(exam),
         logo_url=template.logo_url,
+        shuffle_questions=bool(exam.shuffle_questions),
+        shuffle_options=bool(exam.shuffle_options),
+        has_qcm=any(is_qcm(q) for q in questions),
     )
 
 

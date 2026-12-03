@@ -101,6 +101,12 @@ function filenameFromContentDisposition(
 }
 
 async function saveExamPdfResponse(res: Response, examId: number, title?: string): Promise<void> {
+  await saveDownloadResponse(res, (disposition) =>
+    disposition ? filenameFromContentDisposition(disposition, title, examId) : buildPdfFilename(title, examId),
+  );
+}
+
+async function saveDownloadResponse(res: Response, filenameFor: (disposition: string) => string): Promise<void> {
   if (!res.ok) {
     let detail: unknown = "אירעה שגיאה";
     try {
@@ -112,10 +118,7 @@ async function saveExamPdfResponse(res: Response, examId: number, title?: string
     throw new ApiError(typeof detail === "string" ? detail : JSON.stringify(detail), res.status);
   }
   const blob = await res.blob();
-  const disposition = res.headers.get("Content-Disposition") ?? "";
-  const filename = disposition
-    ? filenameFromContentDisposition(disposition, title, examId)
-    : buildPdfFilename(title, examId);
+  const filename = filenameFor(res.headers.get("Content-Disposition") ?? "");
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
@@ -162,6 +165,53 @@ export interface ExamPdfHeader {
   defaults: PdfHeaderFields;
   overrides: PdfHeaderOverrides;
   logo_url: string | null;
+  shuffle_questions: boolean;
+  shuffle_options: boolean;
+  has_qcm: boolean;
+}
+
+export interface PaperSetCreateBody {
+  version_count: number;
+  shuffle_questions: boolean;
+  shuffle_options: boolean;
+  answer_sheet: boolean;
+  color: boolean;
+  header: PdfHeaderFields;
+}
+
+/** Tirage de versions papier enregistré (retéléchargeable à l'identique). */
+export interface PaperSet {
+  id: number;
+  exam_id: number;
+  created_at: string;
+  version_count: number;
+  shuffle_questions: boolean;
+  shuffle_options: boolean;
+  answer_sheet: boolean;
+  color: boolean;
+  title: string;
+  exam_changed: boolean;
+  versions: { id: number; label: string; public_code: string }[];
+}
+
+export type PaperSetKind = "students" | "teacher" | "answer_key";
+export type PaperSetFormat = "merged" | "zip";
+
+export async function downloadPaperSet(setId: number, kind: PaperSetKind, format: PaperSetFormat = "merged"): Promise<void> {
+  const params = new URLSearchParams({ kind, format });
+  const res = await fetch(`${API_BASE}/api/paper-sets/${setId}/download?${params}`, { credentials: "include" });
+  const fallback = `paper_set_${setId}.${format === "zip" ? "zip" : "pdf"}`;
+  await saveDownloadResponse(res, (disposition) => {
+    const utf8 = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+    if (utf8?.[1]) {
+      try {
+        return decodeURIComponent(utf8[1].trim());
+      } catch {
+        /* ignore */
+      }
+    }
+    return fallback;
+  });
 }
 
 export interface ExamPdfExportBody {

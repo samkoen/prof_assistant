@@ -1,6 +1,6 @@
 # Plan — Export PDF d'examen : entête, versions mélangées, scan des QCM
 
-Statut : phase 0 terminée (branche `feature/pdf-fidelity`), phase 1 faite sur `feature/pdf-header`. Rédigé le 2026-12-03.
+Statut : phases 0 et 1 fusionnées dans `feature/pdf-fidelity` ; phase 2 faite sur `feature/pdf-versions`. Rédigé le 2026-12-03.
 
 ## 1. Objectifs
 
@@ -200,6 +200,26 @@ Dernière page de chaque copie, détachable. Générée dès cette phase même s
 
 Critère de fin : l'enseignant demande 4 versions, reçoit 4 sujets et 4 corrigés, et peut retélécharger le même tirage une semaine plus tard, à l'identique.
 
+### Avancement (2026-12-03, branche `feature/pdf-versions`)
+
+Fait :
+
+- **D2 tranchée : (c)**. La feuille porte nom, ת.ז. et classe à écrire à la main ; les copies personnalisées (b) restent pour plus tard.
+- **Données** : `ExamPaperSet` / `ExamPaperVersion` (`app/models/paper_set.py`), migration `038_exam_paper_sets` (appliquée en local). Écart au plan : au lieu de `exam_updated_at` (la date de l'examen ne bouge pas quand on modifie une question), le tirage garde `content_hash`, une empreinte des questions, options, bonnes réponses, points et parties. Il garde aussi `rtl` (sens de la feuille, nécessaire au lecteur) et les options choisies (mélanges, feuille, couleur).
+- **Tirage** (`app/services/paper_draw.py`, sans base) : mélange dans chaque partie (`paper_order`), options avec `shuffled_options` (« toutes les réponses » en dernier, rien si lettres citées). Équilibrage : pour chaque question, 6 mélanges essayés et gardé celui qui met la bonne réponse sur la position la moins utilisée ; sur 40 QCM, écart d'au plus 1 entre positions. Versions toutes différentes ; si c'est impossible (trop peu à mélanger), refus 400. Une seule version garde l'ordre de l'enseignant.
+- **Feuille de réponses** (`app/services/answer_sheet.py`) : 4 repères noirs de 8 mm aux coins, QR (`segno`, contenu `EX1:<public_code>:<n° de feuille>`), zone élève, consignes (remplir la case ; pour annuler, l'entourer → vérification par l'enseignant), deux colonnes de 22 lignes (44 QCM par feuille, puis une seconde feuille), cases de 5,5 mm, lettre en gris clair dans la case, « * » pour les questions à plusieurs réponses. Numérotation = numéro de la question dans la version (questions ouvertes comptées mais absentes de la grille). En hébreu, tout est en miroir (première colonne et « א » à droite). Géométrie calculée par `layout_sheets(rows, rtl, layout_version)` seulement ; un test vérifie que les rectangles dessinés dans le PDF sont exactement ceux qu'elle renvoie.
+- **Sorties** (`app/services/paper_sets.py`) : sujets élève (feuille ajoutée en dernière page avec `pypdf`), sujets avec corrigé (sans feuille), grille de corrigé (une page par version : numéro → lettres, points ; « question ouverte » sinon). PDF regroupé ou ZIP (`<titre>_A.pdf`…). Lettre de version sous le titre, dans le rappel d'entête et dans le pied de page. L'entête est figée dans le tirage.
+- **API** (`app/routers/paper_sets.py`, enseignant propriétaire et admin) : `POST` / `GET /api/exams/{id}/paper-sets`, `GET /api/paper-sets/{id}/download?kind=students|teacher|answer_key&format=merged|zip`. `GET /api/exams/{id}/pdf-header` renvoie aussi `shuffle_questions`, `shuffle_options`, `has_qcm` pour les valeurs par défaut du dialogue.
+- **Dialogue** : nombre de versions (1 à 8), mélanges (cochés selon l'examen, visibles à partir de 2 versions), feuille de réponses (cochée s'il y a des QCM). Avec plusieurs versions ou une feuille, le téléchargement crée un tirage. Section « הדפסות קודמות » : chaque tirage avec ses boutons (sujets, ZIP, corrigé grille, sujets avec corrigé) et une alerte si l'examen a changé depuis.
+- **Tests** : `tests/test_paper_draw.py` (graine, questions et options identiques, partie, option épinglée, lettres citées, équilibrage, corrigé, empreinte, géométrie, positions dessinées), `tests/integration/test_paper_sets.py` (4 versions, ZIP, corrigés, retéléchargement identique, alerte après modification, accès élève refusé), `pdfExportForm.test.ts`.
+- **Vérifié dans le navigateur** (examen 64 de la base locale) : 3 versions créées et téléchargées, tirage listé et corrigé retéléchargé ; feuille et sujet relus.
+
+Limites connues :
+
+- Le logo du tirage est celui du modèle au moment du tirage ; s'il est remplacé ensuite, son ancien fichier est effacé et le tirage retéléchargé sort sans logo.
+- Les fichiers sont régénérés à chaque téléchargement (environ 1,3 s par version) ; rien n'est mis en cache.
+- Une question ajoutée après le tirage est imprimée à la fin (et signalée par l'alerte), sans entrée dans le corrigé figé.
+
 ## 6. Phase 3 — Scan et notation automatique (plus tard)
 
 ### Parcours
@@ -236,9 +256,9 @@ Critère de fin : 30 feuilles scannées d'un coup, notes calculées, et moins d'
 | # | Question | Options | Recommandation |
 |---|---|---|---|
 | D1 | Moteur de rendu des formules et tableaux dans le PDF | (a) garder fpdf2 et dessiner formules et tableaux côté serveur ; (b) produire le sujet en HTML avec le même rendu que l'écran, puis le convertir en PDF avec un navigateur sans interface | (a) retenue, faute de mémoire sur l'hébergement actuel — voir « D1 — choix retenu » |
-| D2 | Identification de l'élève sur la feuille | (a) grille ת.ז. à cocher ; (b) copies personnalisées, nom et QR par élève ; (c) nom manuscrit lu par Gemini puis confirmé par l'enseignant | (c) en premier, (b) en option quand la liste du groupe est connue |
-| D3 | Sortie par défaut des versions | ZIP de X fichiers / un PDF regroupé | PDF regroupé |
-| D4 | Nombre maximal de versions | — | 8 |
+| D2 | Identification de l'élève sur la feuille | (a) grille ת.ז. à cocher ; (b) copies personnalisées, nom et QR par élève ; (c) nom manuscrit lu par Gemini puis confirmé par l'enseignant | **(c) retenue** (phase 2) ; (b) en option plus tard |
+| D3 | Sortie par défaut des versions | ZIP de X fichiers / un PDF regroupé | **PDF regroupé** (ZIP disponible) |
+| D4 | Nombre maximal de versions | — | **8** |
 
 ### D1 — ce que demanderait l'option (b)
 
