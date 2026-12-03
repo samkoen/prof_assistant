@@ -145,6 +145,8 @@ async def patch_scan_sheet(
 ):
     scan = await _sheet(sheet_id, user, db)
     fields = body.model_fields_set
+    if ("student_id" in fields) != ("exam_session_id" in fields):
+        raise HTTPException(status_code=400, detail="יש לשלוח תלמיד וקבוצה יחד")
     scan = await scans.update_scan_sheet(
         scan,
         user,

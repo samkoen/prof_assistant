@@ -233,3 +233,72 @@ async def test_exam_with_scans_can_still_be_deleted(it_env: ItEnv):
     async with database.async_session_maker() as db:
         assert (await db.scalar(select(func.count()).select_from(ExamScanSheet))) == 0
         assert (await db.scalar(select(func.count()).select_from(ExamScanImage))) == 0
+
+
+async def _assigned(client, exam_id: int, code: str, sheet: dict, chosen: dict, student_id: int, session_id: int) -> dict:
+    uploaded = await json_ok(await _upload(client, exam_id, code, _marks(sheet, chosen)))
+    await json_ok(
+        await client.patch(
+            f"/api/scan-sheets/{uploaded['id']}", json={"student_id": student_id, "exam_session_id": session_id}
+        )
+    )
+    return uploaded
+
+
+@pytest.mark.asyncio
+async def test_sheet_of_another_version_replaces_the_whole_copy(it_env: ItEnv):
+    client = it_env.client
+    users = it_env.users
+    await login(client, TEACHER_EMAIL)
+    catalog_id, offering_id = await teacher_catalog_and_offering(client)
+    exam = await create_draft_exam(client, catalog_id, offering_id, title="שתי גרסאות")
+    qcm, _ = await _questions(client, exam["id"])
+    await enroll_student(client, offering_id, users.student_id)
+    session = await activate_exam(client, exam["id"], offering_id)
+    paper = await json_ok(await client.post(f"/api/exams/{exam['id']}/paper-sets", json={"version_count": 2}))
+    layout = await json_ok(await client.get(f"/api/exams/{exam['id']}/scan-layout"))
+    by_code = {v["public_code"]: v for v in layout["versions"]}
+    code_a, code_b = (v["public_code"] for v in paper["versions"])
+
+    all_right = {q["id"]: [_correct(q)] for q in qcm}
+    first = await _assigned(client, exam["id"], code_a, by_code[code_a]["sheets"][0], all_right, users.student_id, session["id"])
+    await json_ok(await client.post(f"/api/scan-sheets/{first['id']}/validate"))
+
+    # La feuille B de l'élève (réponse vide à la première question) remplace la copie A en entier.
+    only_two = {qid: ids for qid, ids in all_right.items() if qid != qcm[0]["id"]}
+    second = await _assigned(client, exam["id"], code_b, by_code[code_b]["sheets"][0], only_two, users.student_id, session["id"])
+    validated = await json_ok(await client.post(f"/api/scan-sheets/{second['id']}/validate"))
+    assert validated["attempt_id"] == first["attempt_id"] or first["attempt_id"] is None
+
+    listed = await json_ok(await client.get(f"/api/exams/{exam['id']}/scan-sheets"))
+    assert [s["id"] for s in listed] == [second["id"]]
+    grades = await json_ok(await client.get(f"/api/exams/{exam['id']}/paper-grades"))
+    assert grades["rows"][0]["score"] == 4.0
+
+
+@pytest.mark.asyncio
+async def test_patch_with_only_one_identifier_is_refused(it_env: ItEnv):
+    client = it_env.client
+    users = it_env.users
+    await login(client, TEACHER_EMAIL)
+    catalog_id, offering_id = await teacher_catalog_and_offering(client)
+    exam = await create_draft_exam(client, catalog_id, offering_id, title="מזהה אחד")
+    await _questions(client, exam["id"])
+    await enroll_student(client, offering_id, users.student_id)
+    session = await activate_exam(client, exam["id"], offering_id)
+    paper = await json_ok(await client.post(f"/api/exams/{exam['id']}/paper-sets", json={"version_count": 1}))
+    layout = await json_ok(await client.get(f"/api/exams/{exam['id']}/scan-layout"))
+    sheet = await _assigned(
+        client, exam["id"], paper["versions"][0]["public_code"], layout["versions"][0]["sheets"][0], {},
+        users.student_id, session["id"],
+    )
+
+    for body in ({"student_id": users.student_id}, {"exam_session_id": session["id"]}, {"student_id": None}):
+        assert (await client.patch(f"/api/scan-sheets/{sheet['id']}", json=body)).status_code == 400
+    kept = next(s for s in await json_ok(await client.get(f"/api/exams/{exam['id']}/scan-sheets")) if s["id"] == sheet["id"])
+    assert (kept["student_id"], kept["exam_session_id"]) == (users.student_id, session["id"])
+
+    cleared = await json_ok(
+        await client.patch(f"/api/scan-sheets/{sheet['id']}", json={"student_id": None, "exam_session_id": None})
+    )
+    assert cleared["student_id"] is None and cleared["status"] == "student"

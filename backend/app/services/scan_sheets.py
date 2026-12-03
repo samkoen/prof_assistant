@@ -363,11 +363,11 @@ async def update_scan_sheet(
     if set_student:
         if scan.validated_at is not None and (student_id, session_id) != (scan.student_id, scan.exam_session_id):
             raise HTTPException(status_code=409, detail="הגיליון כבר אושר לתלמיד אחר — יש למחוק ולסרוק מחדש")
+        if (student_id is None) != (session_id is None):
+            raise HTTPException(status_code=400, detail="יש לשלוח תלמיד וקבוצה יחד")
         if student_id is not None and session_id is not None:
             await _check_student(scan, session_id, student_id, user, db)
-            scan.student_id, scan.exam_session_id = student_id, session_id
-        else:
-            scan.student_id, scan.exam_session_id = None, None
+        scan.student_id, scan.exam_session_id = student_id, session_id
     if scan.validated_at is not None and answers:
         await _apply_to_attempt(scan, db)
     await db.commit()
@@ -427,18 +427,24 @@ async def _apply_to_attempt(scan: ExamScanSheet, db: AsyncSession) -> None:
 
 
 async def _drop_replaced_sheets(scan: ExamScanSheet, db: AsyncSession) -> None:
-    """Une même feuille (version, numéro) validée plus tôt pour cet élève est remplacée."""
-    old_ids = (
+    """Feuilles validées plus tôt pour cet élève que la nouvelle remplace.
+
+    Même version et même numéro : remplacée. Autre version (erreur d'attribution, copie refaite) :
+    toutes les feuilles de l'ancienne version partent, et les réponses aux QCM repartent de zéro,
+    pour que la copie ne garde pas des réponses venant de deux versions.
+    """
+    rows = (
         await db.execute(
-            select(ExamScanSheet.id).where(
-                ExamScanSheet.attempt_id == scan.attempt_id,
-                ExamScanSheet.version_id == scan.version_id,
-                ExamScanSheet.sheet_no == scan.sheet_no,
-                ExamScanSheet.id != scan.id,
+            select(ExamScanSheet.id, ExamScanSheet.version_id, ExamScanSheet.sheet_no).where(
+                ExamScanSheet.attempt_id == scan.attempt_id, ExamScanSheet.id != scan.id
             )
         )
-    ).scalars().all()
-    await delete_scan_rows(list(old_ids), db)
+    ).all()
+    other_version = [sid for sid, version_id, _ in rows if version_id != scan.version_id]
+    same_sheet = [sid for sid, version_id, no in rows if version_id == scan.version_id and no == scan.sheet_no]
+    if other_version:
+        await db.execute(delete(Answer).where(Answer.attempt_id == scan.attempt_id))
+    await delete_scan_rows(other_version + same_sheet, db)
 
 
 async def validate_scan_sheet(scan: ExamScanSheet, db: AsyncSession) -> ExamScanSheet:
