@@ -3,19 +3,19 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import quote
 
-from fpdf import FPDF
-from fpdf.enums import XPos, YPos
-
 from app.models.enums import ExamQuestionsLanguage, QuestionType
 from app.models.exam import Exam, ExamSection, Question
+from app.services import pdf_math
 from app.services.exam_sections import group_questions_by_section, scoring_rules
-from app.services.scoring import exam_max_score
+from app.services.pdf_rich_text import RichText, TextStyle, split_blocks
 from app.services.question_media import local_path_from_image_url, open_image_for_pdf
+from app.services.scoring import exam_max_score
 from app.utils.content_direction import (
     content_dir_for_question_text,
     first_non_empty_line,
@@ -23,11 +23,11 @@ from app.utils.content_direction import (
     prefix_html_align_dir,
     strip_editor_bidi_marks,
 )
-from app.utils.math_markup import contains_math_markup
-from app.utils.mixed_bidi_html import mixed_text_to_html, needs_mixed_html
 from app.utils.text_direction import exam_content_is_rtl
+from fpdf import FPDF
 
 FONT_FAMILY = "ExamSans"
+FALLBACK_FAMILY = "ExamSymbols"
 _OPTION_LABELS_HE = list("אבגדהוזחט")
 
 COLOR_PRIMARY = (37, 99, 235)
@@ -260,6 +260,9 @@ def _create_pdf(layout: PdfLayout) -> _ExamPdf:
     bold = _resolve_bold_font_path(regular)
     pdf.add_font(FONT_FAMILY, "", str(regular))
     pdf.add_font(FONT_FAMILY, "B", str(bold))
+    # Symboles absents de la police principale (✓, ∈…) : police mathématique livrée avec ziamath.
+    pdf.add_font(FALLBACK_FAMILY, "", str(pdf_math.MATH_FONT))
+    pdf.set_fallback_fonts([FALLBACK_FAMILY])
     pdf.alias_nb_pages()
     try:
         pdf.set_text_shaping(True)
@@ -268,52 +271,28 @@ def _create_pdf(layout: PdfLayout) -> _ExamPdf:
     return pdf
 
 
-def _html_indent(indent: float, *, rtl: bool) -> str:
-    if not indent:
-        return ""
-    side = "padding-inline-end" if rtl else "padding-inline-start"
-    return f"{side}:{indent}mm;"
+def _rich(pdf: FPDF) -> RichText:
+    """Un moteur de texte par PDF (le PDF de mesure a le sien)."""
+    rich = getattr(pdf, "_rich_text", None)
+    if rich is None:
+        pdf_math.configure(_resolve_font_path())
+        rich = RichText(pdf, FONT_FAMILY)
+        pdf._rich_text = rich
+    return rich
 
 
-def _fpdf_align(html_align: str) -> str:
-    return "R" if html_align == "right" else "L"
+def _text_style(size: float, h: float, style: str, color: tuple[int, int, int]) -> TextStyle:
+    return TextStyle(size=size, line_h=h, bold="B" in style, color=color)
 
 
-def _write_html_paragraph(
-    pdf: FPDF,
-    text: str,
-    *,
-    html_align: str,
-    html_dir: str,
-    indent: float,
-    wrap_ltr: bool,
-) -> None:
-    body = mixed_text_to_html(text or "", wrap_ltr=wrap_ltr)
-    pad = _html_indent(indent, rtl=html_dir == "rtl")
-    pdf.write_html(
-        f'<p align="{html_align}" dir="{html_dir}" style="{pad}">{body}</p>'
-    )
+def _text_box(pdf: FPDF, indent: float, rtl: bool) -> tuple[float, float]:
+    """Abscisse et largeur ; le retrait se prend du côté où la ligne commence.
 
-
-def _write_text_html(
-    pdf: FPDF,
-    text: str,
-    layout: PdfLayout,
-    *,
-    indent: float = 0,
-    html_align: str | None = None,
-    html_dir: str | None = None,
-) -> None:
-    align = html_align or layout.html_align
-    direction = html_dir or layout.html_dir
-    _write_html_paragraph(
-        pdf,
-        text,
-        html_align=align,
-        html_dir=direction,
-        indent=indent,
-        wrap_ltr=direction == "rtl",
-    )
+    Garde la marge intérieure de `multi_cell` (c_margin des deux côtés), qui écartait le texte du cadre.
+    """
+    pad = pdf.c_margin
+    width = pdf.epw - indent - 2 * pad
+    return (pdf.l_margin + pad if rtl else pdf.l_margin + indent + pad), width
 
 
 def _write_text(
@@ -330,24 +309,15 @@ def _write_text(
     html_dir: str | None = None,
 ) -> None:
     align = html_align or layout.html_align
-    direction = html_dir or layout.html_dir
-    pdf.set_font(FONT_FAMILY, style=style, size=size)
-    pdf.set_text_color(*color)
-    body = text or ""
-    if contains_math_markup(body) or needs_mixed_html(body, rtl=direction == "rtl"):
-        _write_text_html(
-            pdf, body, layout, indent=indent, html_align=align, html_dir=direction
-        )
-        return
-    if indent:
-        pdf.set_x(pdf.l_margin + indent)
-    pdf.multi_cell(
-        w=pdf.epw - indent,
-        h=h,
-        text=body,
-        align=_fpdf_align(align),
-        new_x=XPos.LMARGIN,
-        new_y=YPos.NEXT,
+    rtl = (html_dir or layout.html_dir) == "rtl"
+    x, width = _text_box(pdf, indent, rtl)
+    _rich(pdf).paragraph(
+        strip_editor_bidi_marks(text or ""),
+        x=x,
+        width=width,
+        align="R" if align == "right" else "L",
+        rtl=rtl,
+        style=_text_style(size, h, style, color),
     )
 
 
@@ -395,22 +365,32 @@ def _write_multiline_content(
     color: tuple[int, int, int] = (15, 23, 42),
     indent: float = 0,
 ) -> None:
-    for line in _split_display_lines(text):
-        html_align, html_dir = line_html_align_dir(
-            line, default_rtl=question_rtl, question_text=question_text
-        )
-        _write_content_line(
-            pdf,
-            line,
-            layout,
-            html_align=html_align,
-            html_dir=html_dir,
-            size=size,
-            h=h,
-            style=style,
-            color=color,
-            indent=indent,
-        )
+    """Lignes de texte (sens propre à chaque ligne), formules centrées et tableaux."""
+    rich = _rich(pdf)
+    text_style = _text_style(size, h, style, color)
+    for block in split_blocks(strip_editor_bidi_marks(text or "")):
+        if block.kind == "line":
+            html_align, html_dir = line_html_align_dir(
+                block.text, default_rtl=question_rtl, question_text=question_text
+            )
+            _write_content_line(
+                pdf,
+                block.text,
+                layout,
+                html_align=html_align,
+                html_dir=html_dir,
+                size=size,
+                h=h,
+                style=style,
+                color=color,
+                indent=indent,
+            )
+            continue
+        x, width = _text_box(pdf, indent, question_rtl)
+        if block.kind == "display":
+            rich.display(block.text, x=x, width=width, style=text_style)
+        else:
+            rich.table(block.rows, x=x, width=width, rtl=question_rtl, style=text_style)
 
 
 def _write_index_line(
@@ -477,10 +457,48 @@ def _write_cover(
     pdf.ln(6)
 
 
-def _draw_question_border(pdf: FPDF, y0: float, y1: float) -> None:
+PROBE_PAGE_H = 3000
+BORDER_TOP = 1
+BORDER_BOTTOM = 2
+
+
+class _HeightProbe:
+    """Mesure la hauteur d'un bloc en l'écrivant sur une page très haute d'un PDF jetable."""
+
+    def __init__(self, layout: PdfLayout) -> None:
+        self.pdf = _create_pdf(layout)
+        self.pdf.set_auto_page_break(auto=False)
+
+    def height(self, write: Callable[[FPDF], None], width: float) -> float:
+        self.pdf.add_page(format=(width, PROBE_PAGE_H))
+        top = self.pdf.t_margin
+        self.pdf.set_y(top)
+        write(self.pdf)
+        return self.pdf.get_y() - top
+
+
+def _keep_together(pdf: FPDF, height: float) -> None:
+    """Passe à la page suivante si le bloc ne tient pas ici mais tiendrait sur une page vide."""
+    at_top = pdf.get_y() <= pdf.t_margin + 0.5
+    fits_on_empty_page = height <= pdf.page_break_trigger - pdf.t_margin
+    if not at_top and fits_on_empty_page and pdf.get_y() + height > pdf.page_break_trigger:
+        pdf.add_page()
+
+
+def _draw_question_border(
+    pdf: FPDF, start: tuple[int, float], end: tuple[int, float]
+) -> None:
+    """Cadre de la question ; une question coupée reçoit un cadre par page."""
+    (first_page, y0), (last_page, y1) = start, end
+    current = pdf.page
     pdf.set_draw_color(*COLOR_BORDER)
     pdf.set_line_width(0.3)
-    pdf.rect(pdf.l_margin, y0 - 1, pdf.epw, y1 - y0 + 3, style="D")
+    for page in range(first_page, last_page + 1):
+        pdf.page = page
+        top = y0 - BORDER_TOP if page == first_page else pdf.t_margin - BORDER_TOP
+        bottom = y1 + BORDER_BOTTOM if page == last_page else pdf.page_break_trigger
+        pdf.rect(pdf.l_margin, top, pdf.epw, bottom - top, style="D")
+    pdf.page = current
 
 
 def _write_embedded_image(
@@ -630,7 +648,7 @@ def _write_question_answers(
     )
 
 
-def _write_question(
+def _write_question_body(
     pdf: FPDF,
     layout: PdfLayout,
     index: int,
@@ -638,8 +656,6 @@ def _write_question(
     *,
     include_answers: bool,
 ) -> None:
-    pdf.ln(3)
-    y0 = pdf.get_y()
     q_text = question.text or ""
     question_rtl = content_dir_for_question_text(q_text) == "rtl"
     q_align = "right" if question_rtl else "left"
@@ -669,9 +685,41 @@ def _write_question(
     _write_embedded_image(pdf, question.image_url)
     pdf.ln(1)
     _write_question_answers(pdf, layout, question, include_answers, question_rtl, q_text)
-    y1 = pdf.get_y()
-    _draw_question_border(pdf, y0, y1)
-    pdf.set_y(y1 + 4)
+
+
+def _question_height(
+    probe: _HeightProbe,
+    pdf: FPDF,
+    layout: PdfLayout,
+    index: int,
+    question: Question,
+    *,
+    include_answers: bool,
+) -> float:
+    body = probe.height(
+        lambda p: _write_question_body(p, layout, index, question, include_answers=include_answers),
+        pdf.w,
+    )
+    return body + BORDER_TOP + BORDER_BOTTOM
+
+
+def _write_question(
+    pdf: FPDF,
+    layout: PdfLayout,
+    index: int,
+    question: Question,
+    *,
+    include_answers: bool,
+    probe: _HeightProbe,
+) -> None:
+    pdf.ln(3)
+    height = _question_height(probe, pdf, layout, index, question, include_answers=include_answers)
+    _keep_together(pdf, height)
+    start = (pdf.page, pdf.get_y())
+    _write_question_body(pdf, layout, index, question, include_answers=include_answers)
+    end = (pdf.page, pdf.get_y())
+    _draw_question_border(pdf, start, end)
+    pdf.set_y(end[1] + 4)
 
 
 def build_exam_pdf_bytes(
@@ -691,14 +739,24 @@ def build_exam_pdf_bytes(
     _write_cover(
         pdf, exam, layout, course_name, len(ordered), total_points, include_answers=include_answers
     )
+    probe = _HeightProbe(layout)
     index = 0
     for group in group_questions_by_section(ordered, parts):
         section = by_section.get(group[0].section_id)
         if section:
+            header_h = probe.height(
+                lambda p, s=section, n=len(group): _write_section_header(p, layout, s, n), pdf.w
+            )
+            first_h = _question_height(
+                probe, pdf, layout, index + 1, group[0], include_answers=include_answers
+            )
+            _keep_together(pdf, header_h + 3 + first_h)
             _write_section_header(pdf, layout, section, len(group))
         for question in group:
             index += 1
-            _write_question(pdf, layout, index, question, include_answers=include_answers)
+            _write_question(
+                pdf, layout, index, question, include_answers=include_answers, probe=probe
+            )
     out = BytesIO()
     pdf.output(out)
     return out.getvalue()
