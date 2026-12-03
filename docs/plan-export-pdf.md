@@ -1,6 +1,6 @@
 # Plan — Export PDF d'examen : entête, versions mélangées, scan des QCM
 
-Statut : plan validé, aucun code écrit. Rédigé le 2026-12-03.
+Statut : phase 0 terminée (branche `feature/pdf-fidelity`), phase 1 faite sur `feature/pdf-header`. Rédigé le 2026-12-03.
 
 ## 1. Objectifs
 
@@ -129,6 +129,20 @@ Tous facultatifs sauf le titre.
 - Frontend : dialogue (valeurs par défaut, enregistrement du modèle, téléchargement).
 
 Critère de fin : un enseignant règle son entête une fois, la retrouve sur l'examen suivant, et peut changer la date pour un examen sans toucher au modèle.
+
+### Avancement (2026-12-03, branche `feature/pdf-header`, partie de `feature/pdf-fidelity`)
+
+Fait :
+
+- **Données** : `PdfHeaderTemplate` (`app/models/pdf_header.py`), `exams.pdf_header_overrides`, migration `037_pdf_header` (appliquée sur la base locale).
+- **Champs** (`app/schemas/pdf_header.py`) : modèle = établissement, enseignant, consignes, matériel autorisé, lignes élève (nom, ת.ז., classe) ; examen = titre, cours, classe / groupe (repris de `scope_group_name`), date, durée (0 = non imprimée), total des points (affichable ou non), logo affiché ou non. Sans modèle, le nom de l'enseignant est celui du compte.
+- **API** (`app/routers/pdf_header.py`) : `GET` / `PUT /api/teachers/me/pdf-header`, `POST` / `DELETE …/logo`, `GET …/logo/{fichier}` (logo rangé sous `question_images_dir/pdf_logos/<id>`), `GET` / `PUT /api/exams/{id}/pdf-header` (`defaults` + `overrides`), `POST /api/exams/{id}/pdf` (corps : `include_answers`, `color`, `header` facultatif). L'ancien `GET …/pdf` reste (entête par défaut, en couleur).
+- **Rendu** (`exam_pdf.py`) : logo du côté où commence la ligne, nom de l'établissement à côté ; titre centré (bandeau bleu en couleur, rien en noir et blanc) ; ligne d'infos ; lignes élève sur une ligne ; consignes et matériel dans un cadre fin. Pages 2 et suivantes : titre en rappel en haut. Pied « page x / y » sur toutes les pages (posés à la fin, une fois le nombre de pages connu). Noir et blanc : palette grise (`PALETTE_BW`), bonne réponse du corrigé sur fond gris.
+- **Dialogue** (`ExamPdfExportDialog.tsx`, logique dans `utils/pdfExportForm.ts`) : contenu (élève / avec corrigé), impression (noir et blanc par défaut / couleur), champs de l'examen, champs du modèle avec case « enregistrer comme modèle » (cochée par défaut ; décochée, les changements restent sur cet examen). Le logo est enregistré dans le modèle dès l'envoi. Une משימה garde le téléchargement direct (pas d'entête réglable).
+- **Tests** : `tests/test_exam_pdf_header.py` (entête complète, vide, durée masquée, logo présent / absent / masqué, hébreu, noir et blanc, corrigé, rappel et pagination), `tests/integration/test_pdf_header.py` (modèle repris sur l'examen suivant, date propre à un examen, export avec entête du dialogue, logo), `pdfExportForm.test.ts`.
+- **Vérifié dans le navigateur** (examen 64 de la base locale) : modèle enregistré, date et classe gardées sur cet examen seulement, PDF téléchargé et relu.
+
+Non fait : version (lettre) dans le rappel d'entête, prévue en phase 2.
 
 ## 5. Phase 2 — Versions mélangées et feuille de réponses
 
