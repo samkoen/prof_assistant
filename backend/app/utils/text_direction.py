@@ -2,22 +2,13 @@
 
 from __future__ import annotations
 
-import re
-
 from app.models.exam import Question
-
-_HEBREW_RE = re.compile(r"[\u0590-\u05FF]")
-_LATIN_RE = re.compile(r"[A-Za-zÀ-ÿĀ-žА-я]")
+from app.utils.content_direction import _text_looks_hebrew
 
 
 def text_looks_hebrew(text: str) -> bool:
-    hebrew = len(_HEBREW_RE.findall(text or ""))
-    latin = len(_LATIN_RE.findall(text or ""))
-    if hebrew == 0:
-        return False
-    if latin == 0:
-        return True
-    return hebrew >= latin
+    """Majorité de lettres hébraïques, formules LaTeX exclues."""
+    return _text_looks_hebrew(text)
 
 
 def _sample_from_question(question: Question) -> str:

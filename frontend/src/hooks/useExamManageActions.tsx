@@ -6,6 +6,7 @@ import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import DownloadIcon from "@mui/icons-material/Download";
 import FileUploadIcon from "@mui/icons-material/FileUpload";
 import ShareOutlinedIcon from "@mui/icons-material/ShareOutlined";
+import ExamPdfExportDialog from "../components/ExamPdfExportDialog";
 import ExamPortableExportDialog from "../components/ExamPortableExportDialog";
 import ShareWithTeacherDialog from "../components/ShareWithTeacherDialog";
 import { useHideExam } from "../components/exams/HideExamButton";
@@ -72,6 +73,7 @@ function useExamRequests(exam: Exam, opts: Options) {
       const copy = await api<Exam>(`/api/exams/${exam.id}/duplicate`, { method: "POST", body: JSON.stringify({}) });
       navigate(`/teacher/exams/${copy.id}/edit?return=${encodeURIComponent(window.location.pathname)}`);
     });
+  // Une משימה n'a pas d'entête réglable : téléchargement direct.
   const pdf = () => run("pdf", () => downloadExamPdf(exam.id, exam.title));
   const remove = (after: () => void) =>
     run("delete", async () => {
@@ -93,16 +95,18 @@ export function useExamManageActions(exam: Exam, opts: Options): { actions: Menu
   const hide = useHideExam(exam, opts.onChanged, opts.onError);
   const [shareOpen, setShareOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [pdfOpen, setPdfOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const fromGroup = opts.offeringId != null;
   const canDelete = fromGroup || exam.can_delete !== false;
   const busy = req.busy !== null;
+  const isTask = exam.kind === "task";
 
   const actions: MenuAction[] = [
     { key: "duplicate", label: req.busy === "duplicate" ? he.loading : he.duplicateExam, icon: <ContentCopyIcon fontSize="small" />, disabled: busy, onClick: () => void req.duplicate() },
     { key: "share", label: he.shareExam, icon: <ShareOutlinedIcon fontSize="small" />, onClick: () => setShareOpen(true) },
     ...(exam.question_count > 0
-      ? [{ key: "pdf", label: req.busy === "pdf" ? he.loading : he.downloadExamPdf, icon: <DownloadIcon fontSize="small" />, disabled: busy, onClick: () => void req.pdf() }]
+      ? [{ key: "pdf", label: req.busy === "pdf" ? he.loading : he.downloadExamPdf, icon: <DownloadIcon fontSize="small" />, disabled: busy, onClick: () => (isTask ? void req.pdf() : setPdfOpen(true)) }]
       : []),
     { key: "hide", label: hide.label, icon: hide.icon, onClick: hide.openDialog },
     ...(isDevEnvironment ? [{ key: "export", label: he.portableExportExam, icon: <FileUploadIcon fontSize="small" />, onClick: () => setExportOpen(true) }] : []),
@@ -115,6 +119,7 @@ export function useExamManageActions(exam: Exam, opts: Options): { actions: Menu
     <>
       {hide.dialog}
       <ShareWithTeacherDialog open={shareOpen} kind="exam" examId={exam.id} itemLabel={exam.title} onClose={() => setShareOpen(false)} onSent={opts.onChanged} />
+      {exam.question_count > 0 && !isTask && <ExamPdfExportDialog open={pdfOpen} examId={exam.id} examTitle={exam.title} onClose={() => setPdfOpen(false)} />}
       {isDevEnvironment && <ExamPortableExportDialog open={exportOpen} examId={exam.id} examTitle={exam.title} onClose={() => setExportOpen(false)} />}
       <DeleteDialog open={confirmDelete} exam={exam} fromGroup={fromGroup} busy={req.busy === "delete"} onClose={() => setConfirmDelete(false)} onConfirm={() => void req.remove(() => setConfirmDelete(false))} />
     </>

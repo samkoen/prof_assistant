@@ -5,6 +5,9 @@ const HEBREW_RE = /[\u0590-\u05FF\uFB1D-\uFB4F]/;
 const LTR_STRONG_RE = /[A-Za-z0-9]/;
 const BIDI_MARKS_RE = /^[\u200E\u200F\u202A-\u202E]+/;
 
+/** Début Markdown (puce, numéro, titre, citation, gras) : l'aperçu ne l'affiche pas comme du texte. */
+const MARKDOWN_LEAD_RE = /^\s*(?:(?:[-*+]|\d+[.)])\s+|#{1,6}\s+|>\s*)?(?:\*\*|__)?/;
+
 export const BIDI_LRM = "\u200E";
 export const BIDI_RLM = "\u200F";
 
@@ -19,7 +22,7 @@ export function lineDirectionFromMarks(line: string): TextDirection | null {
 }
 
 export function lineDirectionFromContent(line: string): TextDirection | null {
-  const body = line.replace(BIDI_MARKS_RE, "");
+  const body = line.replace(BIDI_MARKS_RE, "").replace(MARKDOWN_LEAD_RE, "");
   for (const ch of body) {
     if (HEBREW_RE.test(ch)) return "rtl";
     if (LTR_STRONG_RE.test(ch) || "+-*/=^_{}().,[]".includes(ch)) return "ltr";

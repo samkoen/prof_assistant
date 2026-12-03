@@ -21,6 +21,8 @@ from app.models.exam_gemini_generation import (
 from app.models.exam_gemini_source import ExamGeminiSource
 from app.models.exercise import Exercise
 from app.models.notification import Notification
+from app.models.paper_set import ExamPaperSet, ExamPaperVersion
+from app.models.pdf_header import PdfHeaderTemplate
 from app.models.offering_teacher import OfferingTeacher, OfferingTeacherInvite
 from app.models.task import TaskProof, TaskReview, TaskStep
 from app.models.teacher_share import TeacherContentShare
@@ -59,4 +61,7 @@ __all__ = [
     "TeacherContentShare",
     "OfferingTeacher",
     "OfferingTeacherInvite",
+    "PdfHeaderTemplate",
+    "ExamPaperSet",
+    "ExamPaperVersion",
 ]

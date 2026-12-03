@@ -100,31 +100,154 @@ function filenameFromContentDisposition(
   return buildPdfFilename(fallbackTitle, examId);
 }
 
-export async function downloadExamPdf(examId: number, title?: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/exams/${examId}/pdf`, {
-    credentials: "include",
-  });
+async function saveExamPdfResponse(res: Response, examId: number, title?: string): Promise<void> {
+  await saveDownloadResponse(res, (disposition) =>
+    disposition ? filenameFromContentDisposition(disposition, title, examId) : buildPdfFilename(title, examId),
+  );
+}
+
+async function saveDownloadResponse(res: Response, filenameFor: (disposition: string) => string): Promise<void> {
   if (!res.ok) {
-    let detail = "אירעה שגיאה";
+    let detail: unknown = "אירעה שגיאה";
     try {
       const data = await res.json();
-      detail = data.detail ?? detail;
+      detail = errorMessage(data, "אירעה שגיאה");
     } catch {
       /* ignore */
     }
     throw new ApiError(typeof detail === "string" ? detail : JSON.stringify(detail), res.status);
   }
   const blob = await res.blob();
-  const disposition = res.headers.get("Content-Disposition") ?? "";
-  const filename = disposition
-    ? filenameFromContentDisposition(disposition, title, examId)
-    : buildPdfFilename(title, examId);
+  const filename = filenameFor(res.headers.get("Content-Disposition") ?? "");
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = filename;
   anchor.click();
   URL.revokeObjectURL(url);
+}
+
+export async function downloadExamPdf(examId: number, title?: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/exams/${examId}/pdf`, { credentials: "include" });
+  await saveExamPdfResponse(res, examId, title);
+}
+
+export interface PdfStudentFields {
+  name: boolean;
+  id_number: boolean;
+  class_name: boolean;
+}
+
+/** Champs du modèle d'entête de l'enseignant (repris d'un examen à l'autre). */
+export interface PdfHeaderTemplate {
+  institution_name: string;
+  teacher_name: string;
+  instructions: string;
+  allowed_material: string;
+  student_fields: PdfStudentFields;
+  logo_url?: string | null;
+}
+
+export interface PdfHeaderFields extends Omit<PdfHeaderTemplate, "logo_url"> {
+  title: string;
+  course_name: string;
+  class_name: string;
+  exam_date: string;
+  duration_minutes: number | null;
+  show_total_points: boolean;
+  show_logo: boolean;
+}
+
+export type PdfHeaderOverrides = { [K in keyof PdfHeaderFields]?: PdfHeaderFields[K] | null };
+
+export interface ExamPdfHeader {
+  template: PdfHeaderTemplate;
+  defaults: PdfHeaderFields;
+  overrides: PdfHeaderOverrides;
+  logo_url: string | null;
+  shuffle_questions: boolean;
+  shuffle_options: boolean;
+  has_qcm: boolean;
+}
+
+export interface PaperSetCreateBody {
+  version_count: number;
+  shuffle_questions: boolean;
+  shuffle_options: boolean;
+  answer_sheet: boolean;
+  color: boolean;
+  header: PdfHeaderFields;
+}
+
+/** Tirage de versions papier enregistré (retéléchargeable à l'identique). */
+export interface PaperSet {
+  id: number;
+  exam_id: number;
+  created_at: string;
+  version_count: number;
+  shuffle_questions: boolean;
+  shuffle_options: boolean;
+  answer_sheet: boolean;
+  color: boolean;
+  title: string;
+  exam_changed: boolean;
+  versions: { id: number; label: string; public_code: string }[];
+}
+
+export type PaperSetKind = "students" | "teacher" | "answer_key";
+export type PaperSetFormat = "merged" | "zip";
+
+export async function downloadPaperSet(setId: number, kind: PaperSetKind, format: PaperSetFormat = "merged"): Promise<void> {
+  const params = new URLSearchParams({ kind, format });
+  const res = await fetch(`${API_BASE}/api/paper-sets/${setId}/download?${params}`, { credentials: "include" });
+  const fallback = `paper_set_${setId}.${format === "zip" ? "zip" : "pdf"}`;
+  await saveDownloadResponse(res, (disposition) => {
+    const utf8 = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+    if (utf8?.[1]) {
+      try {
+        return decodeURIComponent(utf8[1].trim());
+      } catch {
+        /* ignore */
+      }
+    }
+    return fallback;
+  });
+}
+
+export interface ExamPdfExportBody {
+  include_answers: boolean;
+  color: boolean;
+  header: PdfHeaderFields;
+}
+
+export async function exportExamPdf(examId: number, body: ExamPdfExportBody, title?: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/exams/${examId}/pdf`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  await saveExamPdfResponse(res, examId, title);
+}
+
+export async function uploadPdfHeaderLogo(file: File): Promise<PdfHeaderTemplate> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`${API_BASE}/api/teachers/me/pdf-header/logo`, {
+    method: "POST",
+    credentials: "include",
+    body: form,
+  });
+  if (!res.ok) {
+    let data: unknown = null;
+    try {
+      data = await res.json();
+    } catch {
+      /* ignore */
+    }
+    throw new ApiError(errorMessage(data, "אירעה שגיאה"), res.status, data);
+  }
+  return (await res.json()) as PdfHeaderTemplate;
 }
 
 export type UserRole = "admin" | "teacher" | "student";

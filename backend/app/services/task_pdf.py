@@ -89,7 +89,7 @@ def _write_task_cover(pdf, exam: Exam, layout: PdfLayout, course_name: str, coun
 
 def _write_step(pdf, layout: PdfLayout, index: int, step: TaskStep) -> None:
     pdf.ln(3)
-    y0 = pdf.get_y()
+    start = (pdf.page, pdf.get_y())
     rtl = content_dir_for_question_text(f"{step.title}\n{step.instructions}") == "rtl"
     align = "right" if rtl else "left"
     direction = "rtl" if rtl else "ltr"
@@ -99,9 +99,9 @@ def _write_step(pdf, layout: PdfLayout, index: int, step: TaskStep) -> None:
     )
     pdf.ln(1)
     _write_step_body(pdf, layout, index, step, rtl)
-    y1 = pdf.get_y()
-    _draw_question_border(pdf, y0, y1)
-    pdf.set_y(y1 + 4)
+    end = (pdf.page, pdf.get_y())
+    _draw_question_border(pdf, start, end)
+    pdf.set_y(end[1] + 4)
 
 
 def _write_step_body(pdf, layout: PdfLayout, index: int, step: TaskStep, rtl: bool) -> None:

@@ -53,6 +53,8 @@ class Exam(Base):
     )
     # Plafond de la note finale (ex. 102 points possibles, note limitée à 100).
     score_cap: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Champs d'entête PDF propres à cet examen (date, classe…), par-dessus le modèle de l'enseignant.
+    pdf_header_overrides: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ChangeEvent, ClipboardEvent, KeyboardEvent } from "react";
 import { Alert, Box, IconButton, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from "@mui/material";
 import type { TextFieldProps } from "@mui/material";
@@ -9,7 +9,7 @@ import type { TextDirection } from "../utils/textDirectionShortcut";
 import { bidiInputSlotProps, useRegisterBidiFocus } from "../hooks/useBidiTextField";
 import { he } from "../i18n/he";
 import { toggleCodeMarkup } from "../utils/codeBlockMarkup";
-import { applyMixedTextChange, tryInsertMixedNewline } from "../utils/bidiLineDirection";
+import { applyMixedTextChange, reconcileMixedLineMarks, tryInsertMixedNewline } from "../utils/bidiLineDirection";
 import { bidiMixedEditSx } from "../styles/bidiMixedText";
 import RichMarkupToolbar, { type RichEdit } from "./RichMarkupToolbar";
 import CodeMarkedText from "./CodeMarkedText";
@@ -87,7 +87,7 @@ function DirectionToolbar({
 
 export default function DirectionalMultilineField({
   label,
-  value,
+  value: rawValue,
   onChange,
   variant = "directional",
   direction = "rtl",
@@ -113,6 +113,8 @@ export default function DirectionalMultilineField({
   const pendingCursorRef = useRef<number | null>(null);
   const pendingSelectionEndRef = useRef<number | null>(null);
   const isMixed = variant === "mixed";
+  // Texte enregistré avant une règle corrigée : marques de ligne recalculées dès l'affichage.
+  const value = useMemo(() => (isMixed ? reconcileMixedLineMarks(rawValue) : rawValue), [isMixed, rawValue]);
 
   useLayoutEffect(() => {
     const start = pendingCursorRef.current;
