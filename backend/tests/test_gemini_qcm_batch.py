@@ -25,12 +25,41 @@ def test_separator_under_the_header_stays_one_question():
     assert _accept(raw) == ["מהי בירת ישראל?"]
 
 
-def test_question_written_after_solution_is_kept():
+def test_text_after_solution_is_not_the_question():
     raw = "---\nQ1 [single] (1 pt)\nSolution: לכן log n.\nמהי מורכבות החיפוש?\nA) O(1)\nB) O(log n) *"
     clean, solutions = strip_solutions(raw)
-    assert solutions[1] == "לכן log n."
-    assert "מהי מורכבות החיפוש?" in clean
-    assert "Solution:" not in clean
+    assert "מהי מורכבות החיפוש?" in solutions[1]
+    assert "מהי מורכבות החיפוש?" not in clean
+    with pytest.raises(HTTPException) as exc:
+        _accept(clean)
+    assert "ללא טקסט" in exc.value.detail
+
+
+def test_multiline_solution_without_question_is_rejected():
+    raw = (
+        "---\nQ1 [single] (1 pt)\n"
+        "Solution: בכל צעד הטווח נחצה.\n"
+        "לכן התשובה היא log n.\n"
+        "A) O(1)\nB) O(log n) *"
+    )
+    clean, solutions = strip_solutions(raw)
+    assert "בכל צעד" in solutions[1] and "log n" in solutions[1]
+    assert "לכן" not in clean
+    with pytest.raises(HTTPException) as exc:
+        _accept(clean)
+    assert "ללא טקסט" in exc.value.detail
+
+
+def test_multiline_solution_after_the_question_is_removed():
+    raw = (
+        "---\nQ1 [single] (1 pt)\n"
+        "מהי מורכבות החיפוש?\n"
+        "Solution: בכל צעד הטווח נחצה.\n"
+        "לכן log n.\n"
+        "A) O(1)\nB) O(log n) *"
+    )
+    clean, solutions = strip_solutions(raw)
+    assert solutions[1] == "בכל צעד הטווח נחצה.\nלכן log n."
     assert _accept(clean) == ["מהי מורכבות החיפוש?"]
 
 

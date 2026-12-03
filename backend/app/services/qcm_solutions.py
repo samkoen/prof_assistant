@@ -6,7 +6,7 @@ arriver dans le texte de la question : on la retire du brut avant validation.
 
 import re
 
-from app.services.gemini_qcm_batch import header_remainder, split_qcm_blocks
+from app.services.gemini_qcm_batch import split_qcm_blocks
 
 _SOLUTION_RE = re.compile(r"^\s*\**(?:solution|פתרון|résolution|решение)\**\s*:\s*(.*)$", re.IGNORECASE)
 _OPTION_RE = re.compile(r"^\s*\**[A-H]\)", re.IGNORECASE)
@@ -19,26 +19,13 @@ def _block_q_num(lines: list[str]) -> int | None:
     return int(match.group(1)) if match else None
 
 
-def _has_stem_before(lines: list[str], end: int) -> bool:
-    for line in lines[:end]:
-        stripped = line.strip()
-        if not stripped:
-            continue
-        remainder = header_remainder(stripped)
-        if remainder is None or remainder:
-            return True
-    return False
-
-
 def _solution_span(lines: list[str]) -> tuple[int, int] | None:
-    """(début, fin exclue). Sans texte de question avant Solution:, seule cette ligne est retirée."""
+    """(début, fin exclue). La solution va jusqu'aux options : elle n'est jamais l'énoncé."""
     start = next((i for i, line in enumerate(lines) if _SOLUTION_RE.match(line)), None)
     if start is None:
         return None
     option_at = next((i for i in range(start + 1, len(lines)) if _OPTION_RE.match(lines[i])), None)
-    if option_at is None or not _has_stem_before(lines, start):
-        return (start, start + 1)
-    return (start, option_at)
+    return (start, option_at if option_at is not None else start + 1)
 
 
 def _strip_block(block: str) -> tuple[str, int | None, str]:
