@@ -11,6 +11,7 @@ from urllib.parse import quote
 
 from app.models.enums import ExamQuestionsLanguage, QuestionType
 from app.models.exam import Exam, ExamSection, Question
+from app.schemas.pdf_header import PdfHeaderFields, PdfStudentFields
 from app.services import pdf_math
 from app.services.exam_sections import group_questions_by_section, scoring_rules
 from app.services.pdf_rich_text import RichText, TextStyle, split_blocks
@@ -44,6 +45,40 @@ OPTION_INDENT = 6
 QUESTION_IMAGE_MAX_H = 65
 OPTION_IMAGE_MAX_H = 45
 OPTION_MEASURE_ROOM = 100  # mm : en dessous, chaque réponse est mesurée pour ne pas la couper
+TEXT_COLOR = (15, 23, 42)
+
+
+@dataclass(frozen=True)
+class Palette:
+    """Couleurs du PDF ; en noir et blanc, pas de bandeau plein et des traits fins mais visibles."""
+
+    band: tuple[int, int, int] | None
+    accent: tuple[int, int, int]
+    muted: tuple[int, int, int]
+    border: tuple[int, int, int]
+    correct_bg: tuple[int, int, int]
+    correct_text: tuple[int, int, int]
+    correct_mark: tuple[int, int, int]
+
+
+PALETTE_COLOR = Palette(
+    band=COLOR_PRIMARY,
+    accent=COLOR_PRIMARY_DARK,
+    muted=COLOR_MUTED,
+    border=COLOR_BORDER,
+    correct_bg=COLOR_CORRECT_BG,
+    correct_text=COLOR_CORRECT_TEXT,
+    correct_mark=COLOR_CORRECT_MARK,
+)
+PALETTE_BW = Palette(
+    band=None,
+    accent=TEXT_COLOR,
+    muted=(71, 85, 105),
+    border=(148, 163, 184),
+    correct_bg=(226, 232, 240),
+    correct_text=TEXT_COLOR,
+    correct_mark=TEXT_COLOR,
+)
 
 
 @dataclass(frozen=True)
@@ -111,50 +146,111 @@ def _question_type_label(question_type: QuestionType | str, lang: str) -> str:
     return tables.get(lang, en).get(question_type, "")
 
 
-def _cover_strings(layout: PdfLayout, exam: Exam, q_count: int, total_pts: float) -> dict[str, str]:
-    if layout.lang == "he":
-        return {
-            "meta": (
-                f"משך: {exam.duration_minutes} דקות  ·  "
-                f"שאלות: {q_count}  ·  "
-                f"סה״כ נקודות: {total_pts:g}"
-            ),
-            "teacher": "✓ מסמך למורה — תשובות נכונות מסומנות בירוק",
-            "name": "שם: _________________________",
-            "id": "ת.ז.: _________________________",
-        }
-    if layout.lang == "fr":
-        return {
-            "meta": (
-                f"Durée : {exam.duration_minutes} min  ·  "
-                f"Questions : {q_count}  ·  "
-                f"Total : {total_pts:g} pts"
-            ),
-            "teacher": "✓ Document enseignant — bonnes réponses en vert",
-            "name": "Nom : _________________________",
-            "id": "N° : _________________________",
-        }
-    if layout.lang == "ru":
-        return {
-            "meta": (
-                f"Длительность: {exam.duration_minutes} мин  ·  "
-                f"Вопросов: {q_count}  ·  "
-                f"Всего баллов: {total_pts:g}"
-            ),
-            "teacher": "✓ Для преподавателя — верные ответы отмечены зелёным",
-            "name": "ФИО: _________________________",
-            "id": "ID: _________________________",
-        }
-    return {
-        "meta": (
-            f"Duration: {exam.duration_minutes} min  ·  "
-            f"Questions: {q_count}  ·  "
-            f"Total: {total_pts:g} pts"
-        ),
-        "teacher": "✓ Teacher copy — correct answers highlighted in green",
-        "name": "Name: _________________________",
-        "id": "ID: _________________________",
-    }
+_COVER_LABELS = {
+    "he": {
+        "duration": "משך: {n} דקות",
+        "questions": "שאלות: {n}",
+        "points": "סה״כ נקודות: {n}",
+        "class": "כיתה: {v}",
+        "date": "תאריך: {v}",
+        "teacher_name": "מורה: {v}",
+        "teacher": "✓ מסמך למורה — תשובות נכונות מסומנות",
+        "teacher_color": "✓ מסמך למורה — תשובות נכונות מסומנות בירוק",
+        "name": "שם:",
+        "id_number": "ת.ז.:",
+        "class_name": "כיתה:",
+        "instructions": "הוראות:",
+        "allowed_material": "חומר עזר מותר:",
+    },
+    "fr": {
+        "duration": "Durée : {n} min",
+        "questions": "Questions : {n}",
+        "points": "Total : {n} pts",
+        "class": "Classe : {v}",
+        "date": "Date : {v}",
+        "teacher_name": "Enseignant : {v}",
+        "teacher": "✓ Document enseignant — bonnes réponses marquées",
+        "teacher_color": "✓ Document enseignant — bonnes réponses en vert",
+        "name": "Nom :",
+        "id_number": "N° :",
+        "class_name": "Classe :",
+        "instructions": "Consignes :",
+        "allowed_material": "Matériel autorisé :",
+    },
+    "ru": {
+        "duration": "Длительность: {n} мин",
+        "questions": "Вопросов: {n}",
+        "points": "Всего баллов: {n}",
+        "class": "Класс: {v}",
+        "date": "Дата: {v}",
+        "teacher_name": "Преподаватель: {v}",
+        "teacher": "✓ Для преподавателя — верные ответы отмечены",
+        "teacher_color": "✓ Для преподавателя — верные ответы отмечены зелёным",
+        "name": "ФИО:",
+        "id_number": "ID:",
+        "class_name": "Класс:",
+        "instructions": "Инструкции:",
+        "allowed_material": "Разрешённые материалы:",
+    },
+    "en": {
+        "duration": "Duration: {n} min",
+        "questions": "Questions: {n}",
+        "points": "Total: {n} pts",
+        "class": "Class: {v}",
+        "date": "Date: {v}",
+        "teacher_name": "Teacher: {v}",
+        "teacher": "✓ Teacher copy — correct answers marked",
+        "teacher_color": "✓ Teacher copy — correct answers highlighted in green",
+        "name": "Name:",
+        "id_number": "ID:",
+        "class_name": "Class:",
+        "instructions": "Instructions:",
+        "allowed_material": "Allowed material:",
+    },
+}
+_STUDENT_FIELD_KEYS = ("name", "id_number", "class_name")
+_BLANK_BY_FIELD_COUNT = {1: 34, 2: 22, 3: 14}
+
+
+def _cover_labels(layout: PdfLayout) -> dict[str, str]:
+    return _COVER_LABELS.get(layout.lang, _COVER_LABELS["en"])
+
+
+def _display_date(value: str) -> str:
+    """Date saisie au format ISO (champ date du navigateur) : 2026-12-15 → 15.12.2026."""
+    match = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", value.strip())
+    return f"{match[3]}.{match[2]}.{match[1]}" if match else value.strip()
+
+
+def _cover_meta(header: PdfHeaderFields, labels: dict[str, str], q_count: int, total_pts: float) -> str:
+    parts = [header.course_name.strip()]
+    if header.class_name.strip():
+        parts.append(labels["class"].format(v=header.class_name.strip()))
+    if header.exam_date.strip():
+        parts.append(labels["date"].format(v=_display_date(header.exam_date)))
+    if header.duration_minutes:
+        parts.append(labels["duration"].format(n=header.duration_minutes))
+    parts.append(labels["questions"].format(n=q_count))
+    if header.show_total_points:
+        parts.append(labels["points"].format(n=f"{total_pts:g}"))
+    return "  ·  ".join(p for p in parts if p)
+
+
+def _student_line(fields: PdfStudentFields, labels: dict[str, str]) -> str:
+    keys = [k for k in _STUDENT_FIELD_KEYS if getattr(fields, k)]
+    if not keys:
+        return ""
+    blank = "_" * _BLANK_BY_FIELD_COUNT[len(keys)]
+    return "     ".join(f"{labels[k]} {blank}" for k in keys)
+
+
+def default_header(exam: Exam, course_name: str = "") -> PdfHeaderFields:
+    """Entête d'un export sans réglage (ancienne route) : titre, cours, durée, nom et ת.ז."""
+    return PdfHeaderFields(
+        title=(exam.title or "").strip() or "—",
+        course_name=course_name,
+        duration_minutes=getattr(exam, "duration_minutes", None),
+    )
 
 
 def _points_meta(points: float, q_type: str, layout: PdfLayout) -> str:
@@ -244,8 +340,13 @@ def _page_footer_prefix(lang: str) -> str:
 
 class _ExamPdf(FPDF):
     layout: PdfLayout = PdfLayout(lang="he", rtl=True)
+    palette: Palette = PALETTE_COLOR
+    # Vrai : « page x / y » et rappel d'entête sont posés à la fin (`_finish_pages`).
+    numbered_at_end: bool = False
 
     def footer(self) -> None:
+        if self.numbered_at_end:
+            return
         prefix = _page_footer_prefix(self.layout.lang)
         self.set_y(-14)
         self.set_font(FONT_FAMILY, size=9)
@@ -253,9 +354,10 @@ class _ExamPdf(FPDF):
         self.cell(0, 8, f"{prefix} {self.page_no()}", align="C")
 
 
-def _create_pdf(layout: PdfLayout) -> _ExamPdf:
+def _create_pdf(layout: PdfLayout, palette: Palette = PALETTE_COLOR) -> _ExamPdf:
     pdf = _ExamPdf()
     pdf.layout = layout
+    pdf.palette = palette
     pdf.set_margins(18, 18, 18)
     pdf.set_auto_page_break(auto=True, margin=20)
     regular = _resolve_font_path()
@@ -317,7 +419,7 @@ def _write_text(
         strip_editor_bidi_marks(text or ""),
         x=x,
         width=width,
-        align="R" if align == "right" else "L",
+        align={"right": "R", "center": "C"}.get(align, "L"),
         rtl=rtl,
         style=_text_style(size, h, style, color),
     )
@@ -426,39 +528,154 @@ def _draw_header_band(pdf: FPDF) -> None:
     pdf.rect(0, 0, pdf.w, 28, style="F")
 
 
+LOGO_MAX_H = 16
+LOGO_MAX_W = 45
+TITLE_BAND_H = 15
+
+
+def _logo_size(path: Path) -> tuple[float, float] | None:
+    """Largeur et hauteur du logo (mm), proportions gardées ; None si l'image est illisible."""
+    try:
+        from PIL import Image
+
+        with Image.open(path) as img:
+            px_w, px_h = img.size
+    except Exception:
+        return None
+    if not px_w or not px_h:
+        return None
+    h = LOGO_MAX_H
+    w = h * px_w / px_h
+    if w > LOGO_MAX_W:
+        w, h = LOGO_MAX_W, LOGO_MAX_W * px_h / px_w
+    return w, h
+
+
+def _write_institution_row(pdf: FPDF, layout: PdfLayout, header: PdfHeaderFields, logo: Path | None) -> None:
+    """Logo du côté où commence la ligne, nom de l'établissement à côté."""
+    name = header.institution_name.strip()
+    size = _logo_size(logo) if logo and header.show_logo else None
+    if not name and not size:
+        return
+    top = pdf.get_y()
+    indent = 0.0
+    if size:
+        w, h = size
+        x = pdf.w - pdf.r_margin - w if layout.rtl else pdf.l_margin
+        pdf.image(open_image_for_pdf(logo), x=x, y=top, w=w, h=h)
+        indent = w + 4
+    if name:
+        text_h = 7
+        logo_h = size[1] if size else text_h
+        pdf.set_y(top + max(0.0, (logo_h - text_h) / 2))
+        _write_text(pdf, name, layout, size=12, h=text_h, style="B", color=TEXT_COLOR, indent=indent)
+    pdf.set_y(top + max(size[1] if size else 0.0, pdf.get_y() - top) + 3)
+
+
+def _write_title(pdf: FPDF, layout: PdfLayout, title: str) -> None:
+    palette = pdf.palette
+    if palette.band is None:
+        _write_text(pdf, title, layout, size=18, h=10, style="B", color=TEXT_COLOR, html_align="center")
+        pdf.ln(1)
+        return
+    top = pdf.get_y()
+    height = _probe_for(pdf).height(
+        lambda p: _write_text(p, title, layout, size=18, h=10, style="B", html_align="center"), pdf.w
+    )
+    band_h = max(TITLE_BAND_H, height + 5)
+    pdf.set_fill_color(*palette.band)
+    pdf.rect(0, top, pdf.w, band_h, style="F")
+    pdf.set_y(top + (band_h - height) / 2)
+    _write_text(pdf, title, layout, size=18, h=10, style="B", color=(255, 255, 255), html_align="center")
+    pdf.set_y(top + band_h + 3)
+
+
+def _write_boxed_notes(pdf: FPDF, layout: PdfLayout, header: PdfHeaderFields, labels: dict[str, str]) -> None:
+    """Consignes et matériel autorisé dans un cadre fin."""
+    notes = [
+        (labels["instructions"], header.instructions.strip()),
+        (labels["allowed_material"], header.allowed_material.strip()),
+    ]
+    notes = [(label, text) for label, text in notes if text]
+    if not notes:
+        return
+    pdf.ln(2)
+    start = (pdf.page, pdf.get_y() + 1)
+    pdf.ln(2)
+    for label, text in notes:
+        _write_text(pdf, label, layout, size=10, h=6, style="B", color=TEXT_COLOR, indent=3)
+        _write_lines(pdf, text, layout, size=10, h=6, color=TEXT_COLOR, indent=3)
+        pdf.ln(1)
+    _draw_question_border(pdf, start, (pdf.page, pdf.get_y()))
+    pdf.ln(3)
+
+
 def _write_cover(
     pdf: FPDF,
     exam: Exam,
     layout: PdfLayout,
-    course_name: str,
+    header: PdfHeaderFields,
     question_count: int,
     total_points: float,
     *,
     include_answers: bool,
+    logo: Path | None = None,
 ) -> None:
-    strings = _cover_strings(layout, exam, question_count, total_points)
+    labels = _cover_labels(layout)
+    palette = pdf.palette
     pdf.add_page()
-    _draw_header_band(pdf)
-    pdf.set_y(10)
-    _write_text(pdf, exam.title, layout, size=20, h=11, style="B", color=(255, 255, 255))
-    pdf.ln(10)
-    if course_name:
-        _write_text(pdf, course_name, layout, size=12, h=7, color=COLOR_PRIMARY_DARK)
+    pdf.set_y(12)
+    _write_institution_row(pdf, layout, header, logo)
+    _write_title(pdf, layout, header.title)
+    meta = _cover_meta(header, labels, question_count, total_points)
+    _write_text(pdf, meta, layout, size=10, h=6, color=palette.muted, html_align="center")
+    if header.teacher_name.strip():
+        teacher = labels["teacher_name"].format(v=header.teacher_name.strip())
+        _write_text(pdf, teacher, layout, size=10, h=6, color=palette.muted, html_align="center")
     if exam.description:
-        pdf.ln(1)
-        _write_lines(pdf, exam.description, layout, size=10, h=6, color=(15, 23, 42))
-    pdf.ln(4)
-    _write_text(pdf, strings["meta"], layout, size=10, h=6, color=COLOR_MUTED)
-    if include_answers:
-        _write_text(pdf, strings["teacher"], layout, size=9, h=5, color=COLOR_CORRECT_MARK)
-    else:
         pdf.ln(2)
-        _write_text(pdf, strings["name"], layout, size=11, h=8, color=(15, 23, 42))
-        _write_text(pdf, strings["id"], layout, size=11, h=8, color=(15, 23, 42))
-    pdf.ln(4)
-    pdf.set_draw_color(*COLOR_BORDER)
+        _write_lines(pdf, exam.description, layout, size=10, h=6, color=TEXT_COLOR)
+    if include_answers:
+        pdf.ln(2)
+        note = labels["teacher_color"] if palette.band else labels["teacher"]
+        _write_text(pdf, note, layout, size=9, h=5, color=palette.correct_mark)
+    else:
+        line = _student_line(header.student_fields, labels)
+        if line:
+            pdf.ln(4)
+            _write_text(pdf, line, layout, size=11, h=8, color=TEXT_COLOR)
+    _write_boxed_notes(pdf, layout, header, labels)
+    pdf.ln(3)
+    pdf.set_draw_color(*palette.border)
+    pdf.set_line_width(0.3)
     pdf.line(pdf.l_margin, pdf.get_y(), pdf.w - pdf.r_margin, pdf.get_y())
     pdf.ln(6)
+
+
+RUNNING_HEADER_Y = 8
+
+
+def _finish_pages(pdf: FPDF, layout: PdfLayout, title: str) -> None:
+    """Rappel d'entête (pages 2 et suivantes) et « page x / y », posés une fois le nombre de pages connu."""
+    total = pdf.page
+    current = pdf.page
+    auto, margin = pdf.auto_page_break, pdf.b_margin
+    pdf.set_auto_page_break(auto=False)
+    prefix = _page_footer_prefix(layout.lang)
+    for page in range(1, total + 1):
+        pdf.page = page
+        if page > 1:
+            pdf.set_y(RUNNING_HEADER_Y)
+            _write_text(pdf, title, layout, size=8, h=5, color=pdf.palette.muted)
+            pdf.set_draw_color(*pdf.palette.border)
+            pdf.set_line_width(0.2)
+            y = pdf.get_y() + 0.5
+            pdf.line(pdf.l_margin, y, pdf.w - pdf.r_margin, y)
+        pdf.set_y(pdf.h - 14)
+        footer = f"{prefix} {page} / {total}"
+        _write_text(pdf, footer, layout, size=9, h=8, color=pdf.palette.muted, html_align="center")
+    pdf.page = current
+    pdf.set_auto_page_break(auto=auto, margin=margin)
 
 
 PROBE_PAGE_H = 3000
@@ -512,7 +729,7 @@ def _draw_question_border(
     """Cadre de la question ; une question coupée reçoit un cadre par page."""
     (first_page, y0), (last_page, y1) = start, end
     current = pdf.page
-    pdf.set_draw_color(*COLOR_BORDER)
+    pdf.set_draw_color(*pdf.palette.border)
     pdf.set_line_width(0.3)
     for page in range(first_page, last_page + 1):
         pdf.page = page
@@ -575,7 +792,7 @@ def _write_option_line(
     _keep_together(pdf, height)
     if show_correct:
         top = pdf.get_y()
-        pdf.set_fill_color(*COLOR_CORRECT_BG)
+        pdf.set_fill_color(*pdf.palette.correct_bg)
         pdf.rect(pdf.l_margin, top, pdf.epw, min(height, pdf.page_break_trigger - top), style="F")
     body(pdf)
 
@@ -593,7 +810,7 @@ def _write_option_body(
 ) -> None:
     lines = _split_display_lines(text)
     mark = " ✓" if show_correct else ""
-    color = COLOR_CORRECT_TEXT if show_correct else (51, 65, 85)
+    color = pdf.palette.correct_text if show_correct else (51, 65, 85)
     anchor = first_non_empty_line(lines)
     html_align, html_dir = prefix_html_align_dir(anchor, question_rtl=question_rtl)
     _write_content_line(
@@ -649,7 +866,7 @@ def _section_rule_text(section: ExamSection, count: int, layout: PdfLayout) -> s
 
 def _write_section_header(pdf: FPDF, layout: PdfLayout, section: ExamSection, count: int) -> None:
     pdf.ln(4)
-    _write_text(pdf, section.title, layout, size=14, h=9, style="B", color=COLOR_PRIMARY_DARK)
+    _write_text(pdf, section.title, layout, size=14, h=9, style="B", color=pdf.palette.accent)
     if section.instructions:
         _write_lines(pdf, section.instructions, layout, size=10, h=6, color=(15, 23, 42))
     rule = _section_rule_text(section, count, layout)
@@ -682,7 +899,7 @@ def _write_question_answers(
     if not include_answers or not model:
         return
     label = "תשובה לדוגמה:" if layout.lang == "he" else "Model answer:"
-    _write_text(pdf, label, layout, size=9, h=5, color=COLOR_MUTED)
+    _write_text(pdf, label, layout, size=9, h=5, color=pdf.palette.muted)
     _write_multiline_content(
         pdf,
         model,
@@ -723,7 +940,7 @@ def _write_question_body(
         layout,
         size=9,
         h=5,
-        color=COLOR_MUTED,
+        color=pdf.palette.muted,
         html_align=q_align,
         html_dir=q_dir,
     )
@@ -786,15 +1003,22 @@ def build_exam_pdf_bytes(
     *,
     include_answers: bool = False,
     sections: list[ExamSection] | None = None,
+    header: PdfHeaderFields | None = None,
+    color: bool = True,
+    logo: Path | None = None,
 ) -> bytes:
+    """`header` absent : titre, cours, durée et lignes nom / ת.ז. (ancien export)."""
     layout = _layout_for_exam(exam, questions)
     ordered = sorted(questions, key=lambda q: (q.order_index, q.id))
     parts = sections or []
     by_section = {s.id: s for s in parts}
     total_points = exam_max_score({q.id: q for q in ordered}, scoring_rules(exam, parts))
-    pdf = _create_pdf(layout)
+    header = header or default_header(exam, course_name)
+    pdf = _create_pdf(layout, PALETTE_COLOR if color else PALETTE_BW)
+    pdf.numbered_at_end = True
     _write_cover(
-        pdf, exam, layout, course_name, len(ordered), total_points, include_answers=include_answers
+        pdf, exam, layout, header, len(ordered), total_points,
+        include_answers=include_answers, logo=logo,
     )
     probe = _probe_for(pdf)
     index = 0
@@ -815,6 +1039,7 @@ def build_exam_pdf_bytes(
             _write_question(
                 pdf, layout, index, question, include_answers=include_answers, probe=probe
             )
+    _finish_pages(pdf, layout, header.title)
     out = BytesIO()
     pdf.output(out)
     return out.getvalue()

@@ -100,15 +100,12 @@ function filenameFromContentDisposition(
   return buildPdfFilename(fallbackTitle, examId);
 }
 
-export async function downloadExamPdf(examId: number, title?: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/exams/${examId}/pdf`, {
-    credentials: "include",
-  });
+async function saveExamPdfResponse(res: Response, examId: number, title?: string): Promise<void> {
   if (!res.ok) {
-    let detail = "אירעה שגיאה";
+    let detail: unknown = "אירעה שגיאה";
     try {
       const data = await res.json();
-      detail = data.detail ?? detail;
+      detail = errorMessage(data, "אירעה שגיאה");
     } catch {
       /* ignore */
     }
@@ -125,6 +122,82 @@ export async function downloadExamPdf(examId: number, title?: string): Promise<v
   anchor.download = filename;
   anchor.click();
   URL.revokeObjectURL(url);
+}
+
+export async function downloadExamPdf(examId: number, title?: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/exams/${examId}/pdf`, { credentials: "include" });
+  await saveExamPdfResponse(res, examId, title);
+}
+
+export interface PdfStudentFields {
+  name: boolean;
+  id_number: boolean;
+  class_name: boolean;
+}
+
+/** Champs du modèle d'entête de l'enseignant (repris d'un examen à l'autre). */
+export interface PdfHeaderTemplate {
+  institution_name: string;
+  teacher_name: string;
+  instructions: string;
+  allowed_material: string;
+  student_fields: PdfStudentFields;
+  logo_url?: string | null;
+}
+
+export interface PdfHeaderFields extends Omit<PdfHeaderTemplate, "logo_url"> {
+  title: string;
+  course_name: string;
+  class_name: string;
+  exam_date: string;
+  duration_minutes: number | null;
+  show_total_points: boolean;
+  show_logo: boolean;
+}
+
+export type PdfHeaderOverrides = { [K in keyof PdfHeaderFields]?: PdfHeaderFields[K] | null };
+
+export interface ExamPdfHeader {
+  template: PdfHeaderTemplate;
+  defaults: PdfHeaderFields;
+  overrides: PdfHeaderOverrides;
+  logo_url: string | null;
+}
+
+export interface ExamPdfExportBody {
+  include_answers: boolean;
+  color: boolean;
+  header: PdfHeaderFields;
+}
+
+export async function exportExamPdf(examId: number, body: ExamPdfExportBody, title?: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/exams/${examId}/pdf`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  await saveExamPdfResponse(res, examId, title);
+}
+
+export async function uploadPdfHeaderLogo(file: File): Promise<PdfHeaderTemplate> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`${API_BASE}/api/teachers/me/pdf-header/logo`, {
+    method: "POST",
+    credentials: "include",
+    body: form,
+  });
+  if (!res.ok) {
+    let data: unknown = null;
+    try {
+      data = await res.json();
+    } catch {
+      /* ignore */
+    }
+    throw new ApiError(errorMessage(data, "אירעה שגיאה"), res.status, data);
+  }
+  return (await res.json()) as PdfHeaderTemplate;
 }
 
 export type UserRole = "admin" | "teacher" | "student";

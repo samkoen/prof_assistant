@@ -1,4 +1,5 @@
 import random
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
@@ -116,6 +117,8 @@ from app.services.catalog_scope import (
 
 from app.services.gemini_question_generation import generate_exam_questions_text
 from app.services.exam_pdf import build_exam_pdf_bytes, pdf_content_disposition
+from app.services.pdf_header import resolve_exam_header, template_logo
+from app.schemas.pdf_header import ExamPdfExportBody, PdfHeaderFields
 from app.services.task_pdf import build_task_pdf_bytes
 from app.services.task_service import list_steps
 from app.services.exam_board_service import (
@@ -1008,13 +1011,49 @@ async def download_exam_pdf(
     db: AsyncSession = Depends(get_db),
     user: User = Depends(require_roles(UserRole.TEACHER, UserRole.ADMIN, UserRole.STUDENT)),
 ):
+    """Ancien export (sans dialogue) : entête par défaut, en couleur."""
     exam = await _get_teacher_exam(exam_id, user, db)
+    return await _exam_pdf_response(exam, db, include_answers=include_answers)
+
+
+@router.post("/{exam_id}/pdf")
+async def export_exam_pdf(
+    exam_id: int,
+    body: ExamPdfExportBody,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_roles(UserRole.TEACHER, UserRole.ADMIN, UserRole.STUDENT)),
+):
+    """Export depuis le dialogue : entête (envoyée ou enregistrée), corrigé, couleur ou noir et blanc."""
+    exam = await _get_teacher_exam(exam_id, user, db)
+    if body.header is None:
+        header, logo = await resolve_exam_header(exam, user, db)
+    else:
+        header, logo = body.header, await template_logo(user, db)
+    return await _exam_pdf_response(
+        exam,
+        db,
+        include_answers=body.include_answers,
+        color=body.color,
+        header=header,
+        logo=logo if header.show_logo else None,
+    )
+
+
+async def _exam_pdf_response(
+    exam: Exam,
+    db: AsyncSession,
+    *,
+    include_answers: bool,
+    color: bool = True,
+    header: PdfHeaderFields | None = None,
+    logo: Path | None = None,
+) -> Response:
     if is_task(exam):
-        return await _task_pdf_response(exam, exam_id, db)
+        return await _task_pdf_response(exam, exam.id, db)
     q_result = await db.execute(
         select(Question)
         .options(selectinload(Question.options))
-        .where(Question.exam_id == exam_id)
+        .where(Question.exam_id == exam.id)
         .order_by(Question.order_index, Question.id)
     )
     questions = q_result.scalars().all()
@@ -1028,15 +1067,17 @@ async def download_exam_pdf(
             questions,
             course_name,
             include_answers=include_answers,
-            sections=await list_sections(exam_id, db),
+            sections=await list_sections(exam.id, db),
+            header=header,
+            color=color,
+            logo=logo,
         )
     except FileNotFoundError:
         raise HTTPException(status_code=503, detail="לא ניתן ליצור PDF — חסרה גופן במערכת")
-    filename = pdf_content_disposition(exam)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": filename},
+        headers={"Content-Disposition": pdf_content_disposition(exam)},
     )
 
 
