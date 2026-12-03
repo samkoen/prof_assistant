@@ -143,25 +143,44 @@ def logo_file(user_id: int, filename: str) -> Path:
 
 
 async def upload_logo(user: User, file: UploadFile, db: AsyncSession) -> PdfHeaderTemplate:
+    """Enregistre le nouveau logo (commit compris) ; l'ancien fichier n'est effacé qu'après le commit."""
+    # Lu avant toute écriture en base : après un rollback, `user` est expiré et ne se relit plus en async.
+    user_id = user.id
     raw = await file.read()
     suffix = validate_image_upload(file.filename or "", len(raw))
     name = f"{uuid.uuid4().hex}{suffix}"
+    new_url = f"{LOGO_URL_PREFIX}{name}"
     try:
-        (_logo_dir(user.id) / name).write_bytes(raw)
+        (_logo_dir(user_id) / name).write_bytes(raw)
     except OSError as exc:
         raise HTTPException(status_code=503, detail="שמירת התמונה נכשלה") from exc
-    template = await _template_for_update(user, db)
-    _remove_logo_file(user.id, template.logo_url)
-    template.logo_url = f"{LOGO_URL_PREFIX}{name}"
-    await db.flush()
+    try:
+        template = await _set_logo_url(user, new_url, db)
+    except Exception:
+        _remove_logo_file(user_id, new_url)
+        raise
     return template
 
 
 async def delete_logo(user: User, db: AsyncSession) -> PdfHeaderTemplate:
+    """Retire le logo du modèle (commit compris), puis efface son fichier."""
+    return await _set_logo_url(user, None, db)
+
+
+async def _set_logo_url(user: User, logo_url: str | None, db: AsyncSession) -> PdfHeaderTemplate:
+    """Change le logo du modèle et commite ; l'ancien fichier n'est effacé qu'une fois le commit réussi,
+    sinon un rollback ramènerait une adresse dont le fichier n'existe plus."""
+    user_id = user.id
     template = await _template_for_update(user, db)
-    _remove_logo_file(user.id, template.logo_url)
-    template.logo_url = None
-    await db.flush()
+    old_url = template.logo_url
+    template.logo_url = logo_url
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
+    if old_url and old_url != logo_url:
+        _remove_logo_file(user_id, old_url)
     return template
 
 

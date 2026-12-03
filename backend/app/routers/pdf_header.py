@@ -57,14 +57,12 @@ async def post_my_pdf_logo(
     user: User = Depends(_any_author),
 ):
     template = await upload_logo(user, file, db)
-    await db.commit()
     return template_response(template, user)
 
 
 @router.delete("/teachers/me/pdf-header/logo", response_model=PdfHeaderTemplateResponse)
 async def delete_my_pdf_logo(db: AsyncSession = Depends(get_db), user: User = Depends(_any_author)):
     template = await delete_logo(user, db)
-    await db.commit()
     return template_response(template, user)
 
 

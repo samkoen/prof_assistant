@@ -123,3 +123,41 @@ async def test_logo_upload_appears_in_pdf_and_can_be_removed(it_env: ItEnv, tmp_
         "/api/teachers/me/pdf-header/logo", files={"file": ("logo.txt", b"hello", "text/plain")}
     )
     assert bad.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_failed_commit_keeps_the_previous_logo(it_env: ItEnv, tmp_path, monkeypatch):
+    """L'ancien fichier n'est effacé qu'après le commit : un échec en base ne casse pas l'entête."""
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    monkeypatch.setattr(settings, "question_images_dir", str(tmp_path))
+    client = it_env.client
+    await login(client, TEACHER_EMAIL)
+    image = BytesIO()
+    Image.new("RGB", (200, 80), (10, 10, 10)).save(image, format="PNG")
+    png = image.getvalue()
+    first = await json_ok(
+        await client.post("/api/teachers/me/pdf-header/logo", files={"file": ("a.png", png, "image/png")})
+    )
+
+    async def failing_commit(self):
+        raise RuntimeError("base indisponible")
+
+    monkeypatch.setattr(AsyncSession, "commit", failing_commit)
+    for attempt in (
+        lambda: client.post("/api/teachers/me/pdf-header/logo", files={"file": ("b.png", png, "image/png")}),
+        lambda: client.delete("/api/teachers/me/pdf-header/logo"),
+    ):
+        try:
+            response = await attempt()
+            assert response.status_code == 500
+        except RuntimeError:  # le transport de test relance l'erreur de l'application
+            pass
+    monkeypatch.undo()
+    monkeypatch.setattr(settings, "question_images_dir", str(tmp_path))
+
+    template = await json_ok(await client.get("/api/teachers/me/pdf-header"))
+    assert template["logo_url"] == first["logo_url"]
+    assert (await client.get(first["logo_url"])).status_code == 200
+    logos = list((tmp_path / "pdf_logos").rglob("*.png"))
+    assert len(logos) == 1, "le fichier du logo refusé est retiré"
