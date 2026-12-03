@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Alert,
   Box,
@@ -275,14 +276,22 @@ function PaperSetsList({
   sets,
   onDownload,
   busy,
+  examId,
 }: {
   sets: PaperSet[];
   onDownload: (set: PaperSet, kind: PaperSetKind, format?: PaperSetFormat) => void;
   busy: boolean;
+  examId: number;
 }) {
+  const navigate = useNavigate();
   return (
     <Section title={he.pdfPaperSets}>
       {sets.length === 0 && <Typography variant="body2" color="text.secondary">{he.pdfPaperSetsEmpty}</Typography>}
+      {sets.some((set) => set.answer_sheet) && (
+        <Button size="small" variant="outlined" sx={{ alignSelf: "flex-start" }} onClick={() => navigate(`/teacher/exams/${examId}/scan`)}>
+          {he.scanSheets}
+        </Button>
+      )}
       {sets.map((set) => (
         <Box key={set.id} sx={{ borderBottom: "1px solid", borderColor: "divider", pb: 1 }}>
           <Typography variant="body2">
@@ -400,7 +409,7 @@ export default function ExamPdfExportDialog({ open, examId, examTitle, onClose }
               onTemplate={onTemplate}
               onError={setError}
             />
-            {sets !== null && <PaperSetsList sets={sets} busy={busy} onDownload={(set, kind, format) => void downloadSet(set, kind, format)} />}
+            {sets !== null && <PaperSetsList sets={sets} busy={busy} examId={examId} onDownload={(set, kind, format) => void downloadSet(set, kind, format)} />}
           </Stack>
         )}
       </DialogContent>

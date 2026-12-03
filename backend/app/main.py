@@ -32,6 +32,7 @@ from app.routers import (
     students_router,
     offering_teachers,
     paper_sets,
+    scan_sheets,
     pdf_header,
     personal_subjects,
     teacher_shares,
@@ -86,6 +87,7 @@ app.include_router(personal_subjects.router, prefix="/api")
 app.include_router(offering_teachers.router, prefix="/api")
 app.include_router(pdf_header.router, prefix="/api")
 app.include_router(paper_sets.router, prefix="/api")
+app.include_router(scan_sheets.router, prefix="/api")
 
 
 @app.get("/api/health")

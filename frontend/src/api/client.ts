@@ -796,3 +796,75 @@ export function formatScopeSummary(item: CatalogItemScope): string {
   if (item.scope_group_name) parts.push(item.scope_group_name);
   return parts.length ? parts.join(" · ") : "ללא הגבלה";
 }
+
+// --- Scan des feuilles de réponses (phase 3) ---
+
+export type ScanSheetStatus = "review" | "student" | "ready" | "validated";
+export type ScanFlag = "doubtful" | "several" | "circled" | "unread";
+
+export interface ScanSheet {
+  id: number;
+  exam_id: number;
+  version_id: number;
+  version_label: string;
+  public_code: string;
+  sheet_no: number;
+  created_at: string;
+  status: ScanSheetStatus;
+  student_id: number | null;
+  exam_session_id: number | null;
+  detected: Record<string, number[]>;
+  answers: Record<string, number[]>;
+  flags: Record<string, ScanFlag>;
+  fill: Record<string, { fill: number[]; ring: number[] }>;
+  attempt_id: number | null;
+  validated_at: string | null;
+  image_url: string;
+}
+
+export interface ScanSessionStudents {
+  session_id: number;
+  label: string;
+  grading_locked: boolean;
+  students: { id: number; name: string; student_number: string | null }[];
+}
+
+export interface PaperGradeRow {
+  attempt_id: number;
+  student_id: number;
+  student_name: string;
+  exam_session_id: number;
+  score: number | null;
+  max_score: number | null;
+  open_scores: Record<string, number>;
+}
+
+export interface PaperGrades {
+  open_questions: { id: number; text: string; points: number }[];
+  rows: PaperGradeRow[];
+}
+
+export async function uploadScanSheet(
+  examId: number,
+  jpeg: Blob,
+  data: { public_code: string; sheet_no: number; marks: Record<string, { fill: number[]; ring: number[] }> },
+): Promise<ScanSheet> {
+  const form = new FormData();
+  form.append("image", jpeg, "sheet.jpg");
+  form.append("data", JSON.stringify(data));
+  const res = await fetch(`${API_BASE}/api/exams/${examId}/scan-sheets`, {
+    method: "POST",
+    credentials: "include",
+    body: form,
+  });
+  if (!res.ok) {
+    let body: unknown = null;
+    try {
+      body = await res.json();
+    } catch {
+      /* ignore */
+    }
+    throw new ApiError(errorMessage(body, "אירעה שגיאה"), res.status, body);
+  }
+  return (await res.json()) as ScanSheet;
+}

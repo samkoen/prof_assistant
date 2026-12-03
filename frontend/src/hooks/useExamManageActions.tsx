@@ -6,6 +6,7 @@ import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import DownloadIcon from "@mui/icons-material/Download";
 import FileUploadIcon from "@mui/icons-material/FileUpload";
 import ShareOutlinedIcon from "@mui/icons-material/ShareOutlined";
+import DocumentScannerOutlinedIcon from "@mui/icons-material/DocumentScannerOutlined";
 import ExamPdfExportDialog from "../components/ExamPdfExportDialog";
 import ExamPortableExportDialog from "../components/ExamPortableExportDialog";
 import ShareWithTeacherDialog from "../components/ShareWithTeacherDialog";
@@ -13,6 +14,7 @@ import { useHideExam } from "../components/exams/HideExamButton";
 import type { MenuAction } from "../components/ui/ActionsMenu";
 import { api, ApiError, downloadExamPdf, type Exam } from "../api/client";
 import { he } from "../i18n/he";
+import { useAuth } from "../context/AuthContext";
 import { isDevEnvironment } from "../utils/isDevEnvironment";
 
 type Busy = "duplicate" | "delete" | "pdf" | null;
@@ -101,12 +103,18 @@ export function useExamManageActions(exam: Exam, opts: Options): { actions: Menu
   const canDelete = fromGroup || exam.can_delete !== false;
   const busy = req.busy !== null;
   const isTask = exam.kind === "task";
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const canScan = user?.role === "teacher" && exam.question_count > 0 && !isTask;
 
   const actions: MenuAction[] = [
     { key: "duplicate", label: req.busy === "duplicate" ? he.loading : he.duplicateExam, icon: <ContentCopyIcon fontSize="small" />, disabled: busy, onClick: () => void req.duplicate() },
     { key: "share", label: he.shareExam, icon: <ShareOutlinedIcon fontSize="small" />, onClick: () => setShareOpen(true) },
     ...(exam.question_count > 0
       ? [{ key: "pdf", label: req.busy === "pdf" ? he.loading : he.downloadExamPdf, icon: <DownloadIcon fontSize="small" />, disabled: busy, onClick: () => (isTask ? void req.pdf() : setPdfOpen(true)) }]
+      : []),
+    ...(canScan
+      ? [{ key: "scan", label: he.scanSheets, icon: <DocumentScannerOutlinedIcon fontSize="small" />, onClick: () => navigate(`/teacher/exams/${exam.id}/scan`) }]
       : []),
     { key: "hide", label: hide.label, icon: hide.icon, onClick: hide.openDialog },
     ...(isDevEnvironment ? [{ key: "export", label: he.portableExportExam, icon: <FileUploadIcon fontSize="small" />, onClick: () => setExportOpen(true) }] : []),

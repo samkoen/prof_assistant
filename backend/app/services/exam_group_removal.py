@@ -8,6 +8,7 @@ from app.models.course import CourseOffering
 from app.models.exam import Exam, ExamOfferingExclusion, ExamSession, StudentExamAttempt
 from app.services.catalog_scope import catalog_item_matches_offering
 from app.services.exam_lifecycle import delete_attempt_records, delete_exam_cascade
+from app.services.scan_sheets import forget_scan_session
 
 _WRONG_OFFERING = "הרצת קורס לא תואמת למטלה"
 _NOT_FOR_GROUP = "המטלה לא מיועדת להרצה זו"
@@ -75,6 +76,7 @@ async def _drop_group_session(exam_id: int, offering_id: int, db: AsyncSession) 
     ).scalars().all()
     for attempt in attempts:
         await delete_attempt_records(attempt, db)
+    await forget_scan_session(session.id, db)
     await db.delete(session)
 
 
