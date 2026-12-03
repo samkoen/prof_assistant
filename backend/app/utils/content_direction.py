@@ -49,6 +49,10 @@ def _text_looks_hebrew(text: str) -> bool:
     return hebrew >= latin
 
 
+def text_has_hebrew(text: str) -> bool:
+    return bool(_HEBREW_RE.search(strip_latex_math(text)))
+
+
 def content_dir_for_question_text(text: str) -> str:
     return "rtl" if _text_looks_hebrew(strip_editor_bidi_marks(text)) else "ltr"
 
@@ -85,6 +89,9 @@ def line_html_align_dir(
     line: str, *, default_rtl: bool, question_text: str | None = None
 ) -> tuple[str, str]:
     body = strip_editor_bidi_marks(line)
+    if text_is_digits_only(body):
+        # Une sortie « 4 11 » se lit de gauche à droite, même calée à droite.
+        return ("right" if default_rtl else "left"), "ltr"
     if not body.strip() or _only_formulas(body):
         if default_rtl:
             return "right", "rtl"

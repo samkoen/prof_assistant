@@ -84,3 +84,15 @@ def test_latex_commands_do_not_count_as_latin_letters():
     assert exam_content_is_rtl([_question(1, formula, [_option(1, "$1$"), _option(2, "$0$")])])
     assert not text_looks_hebrew("Calculer $\\sqrt{x}$ pour x = 4")
     assert not text_looks_hebrew("Le prix est 5$ et 6$ en tout")
+
+
+def test_hebrew_question_full_of_code_keeps_its_answers_on_the_right():
+    from app.utils.content_direction import line_html_align_dir
+
+    code = "int f(int a=3) {\na += 2;\nreturn a ;\n}\nint main() {\nint x=4;\ncout << x << endl;\n}"
+    q_text = f"נתונה התוכנית הבאה:\n{code}\nמה יהיה הפלט?"
+    hebrew_exam = exam_pdf.PdfLayout(lang="he", rtl=True)
+    assert exam_pdf._question_is_rtl(q_text, hebrew_exam)
+    assert not exam_pdf._question_is_rtl(q_text, exam_pdf.PdfLayout(lang="fr", rtl=False))
+    assert line_html_align_dir("4 11", default_rtl=True, question_text=q_text) == ("right", "ltr")
+    assert line_html_align_dir("4 11", default_rtl=False) == ("left", "ltr")

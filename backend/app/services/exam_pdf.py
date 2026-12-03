@@ -22,6 +22,7 @@ from app.utils.content_direction import (
     line_html_align_dir,
     prefix_html_align_dir,
     strip_editor_bidi_marks,
+    text_has_hebrew,
 )
 from app.utils.text_direction import exam_content_is_rtl
 from fpdf import FPDF
@@ -286,14 +287,14 @@ def _text_style(size: float, h: float, style: str, color: tuple[int, int, int]) 
     return TextStyle(size=size, line_h=h, bold="B" in style, color=color)
 
 
-def _text_box(pdf: FPDF, indent: float, rtl: bool) -> tuple[float, float]:
-    """Abscisse et largeur ; le retrait se prend du côté où la ligne commence.
+def _text_box(pdf: FPDF, indent: float, right: bool) -> tuple[float, float]:
+    """Abscisse et largeur ; le retrait se prend du côté où la ligne est calée.
 
     Garde la marge intérieure de `multi_cell` (c_margin des deux côtés), qui écartait le texte du cadre.
     """
     pad = pdf.c_margin
     width = pdf.epw - indent - 2 * pad
-    return (pdf.l_margin + pad if rtl else pdf.l_margin + indent + pad), width
+    return (pdf.l_margin + pad if right else pdf.l_margin + indent + pad), width
 
 
 def _write_text(
@@ -311,7 +312,7 @@ def _write_text(
 ) -> None:
     align = html_align or layout.html_align
     rtl = (html_dir or layout.html_dir) == "rtl"
-    x, width = _text_box(pdf, indent, rtl)
+    x, width = _text_box(pdf, indent, align == "right")
     _rich(pdf).paragraph(
         strip_editor_bidi_marks(text or ""),
         x=x,
@@ -695,6 +696,15 @@ def _write_question_answers(
     )
 
 
+def _question_is_rtl(q_text: str, layout: PdfLayout) -> bool:
+    """Sens de la question : dans un examen en hébreu, une question qui contient de l'hébreu
+    reste de droite à gauche même si du code (lettres latines) y domine ; sinon les réponses
+    changeraient de côté d'une question à l'autre."""
+    if content_dir_for_question_text(q_text) == "rtl":
+        return True
+    return layout.rtl and text_has_hebrew(q_text)
+
+
 def _write_question_body(
     pdf: FPDF,
     layout: PdfLayout,
@@ -704,7 +714,7 @@ def _write_question_body(
     include_answers: bool,
 ) -> None:
     q_text = question.text or ""
-    question_rtl = content_dir_for_question_text(q_text) == "rtl"
+    question_rtl = _question_is_rtl(q_text, layout)
     q_align = "right" if question_rtl else "left"
     q_dir = "rtl" if question_rtl else "ltr"
     _write_text(
