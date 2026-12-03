@@ -16,6 +16,7 @@ from app.services.gemini_batch_plan import GeminiBatchSlice, plan_to_params
 from app.services.gemini_exam_structure import extract_structure, render_with_structure
 from app.services.gemini_qcm_batch import (
     BatchValidationResult,
+    batch_retry_hint,
     merge_accumulated_raw,
     validate_reproduced_raw,
 )
@@ -53,9 +54,11 @@ async def _reproduce_raw(
         except HTTPException as exc:
             if exc.status_code != 502 or attempt >= MAX_REPRODUCE_RETRIES:
                 raise
-            retry_hint = (
-                f"Retry ({attempt + 2}/{MAX_REPRODUCE_RETRIES + 1}): {exc.detail}. "
-                "Follow the required format exactly."
+            retry_hint = batch_retry_hint(
+                attempt,
+                exc.detail,
+                attempts=MAX_REPRODUCE_RETRIES + 1,
+                follow="Follow the required format exactly.",
             )
     raise HTTPException(status_code=502, detail="המודל לא החזיר שאלות")
 

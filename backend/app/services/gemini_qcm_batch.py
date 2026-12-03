@@ -10,6 +10,11 @@ _HEADER_RE = re.compile(
     r"^Q(\d+)\b",
     re.IGNORECASE | re.MULTILINE,
 )
+_HEADER_TAIL_RE = re.compile(
+    r"^Q\d+\b\s*(?:\[[^\]]*\])?\s*(?:\([^)]*\))?\s*[:\-–.]?\s*",
+    re.IGNORECASE,
+)
+_DIRECTIVE_RE = re.compile(r"^(?:EXAM|SECTION)\b", re.IGNORECASE)
 _OPTION_START_RE = re.compile(r"^[A-D]\)\s*", re.IGNORECASE | re.MULTILINE)
 
 
@@ -21,25 +26,65 @@ class BatchValidationResult:
     warnings: list[str]
 
 
+def header_remainder(line: str) -> str | None:
+    """Texte de la question écrit sur la ligne Q. None si la ligne n'est pas un en-tête."""
+    stripped = line.strip()
+    if not _HEADER_RE.match(stripped):
+        return None
+    return _HEADER_TAIL_RE.sub("", stripped, count=1).strip()
+
+
+def _first_content_line(block: str) -> str:
+    return next((line.strip() for line in block.splitlines() if line.strip()), "")
+
+
+def _is_lone_header(block: str) -> bool:
+    lines = [line.strip() for line in block.splitlines() if line.strip()]
+    return len(lines) == 1 and header_remainder(lines[0]) == ""
+
+
+def _can_attach_to_header(block: str) -> bool:
+    first = _first_content_line(block)
+    if not first or _DIRECTIVE_RE.match(first):
+        return False
+    return header_remainder(first) is None
+
+
+def _merge_header_splits(parts: list[str]) -> list[str]:
+    """Un « --- » juste sous Qn sépare le titre du texte : on recolle."""
+    merged: list[str] = []
+    for part in parts:
+        if merged and _is_lone_header(merged[-1]) and _can_attach_to_header(part):
+            merged[-1] = f"{merged[-1]}\n{part}"
+            continue
+        merged.append(part)
+    return merged
+
+
 def split_qcm_blocks(raw: str) -> list[str]:
     parts = re.split(r"^\s*---\s*$", raw.strip(), flags=re.MULTILINE)
-    return [p.strip() for p in parts if p.strip()]
+    return _merge_header_splits([p.strip() for p in parts if p.strip()])
 
 
-def extract_block_stem(block: str) -> str:
-    lines = block.splitlines()
+def _stem_from_body(lines: list[str]) -> list[str]:
     stem_lines: list[str] = []
-    for line in lines:
-        stripped = line.strip()
-        if not stripped:
-            continue
-        if _HEADER_RE.match(stripped):
-            continue
+    for stripped in lines:
         if _OPTION_START_RE.match(stripped):
             break
         if stripped.upper().startswith("ANSWER:") or stripped.startswith("תשובה:"):
             break
         stem_lines.append(stripped)
+    return stem_lines
+
+
+def extract_block_stem(block: str) -> str:
+    lines = [line.strip() for line in block.splitlines() if line.strip()]
+    if not lines:
+        return ""
+    remainder = header_remainder(lines[0])
+    body = lines[1:] if remainder is not None else lines
+    stem_lines = [remainder] if remainder else []
+    stem_lines.extend(_stem_from_body(body))
     return "\n".join(stem_lines).strip()
 
 
@@ -63,6 +108,16 @@ def _validate_block_header(block: str, expected_q: int, block_index: int) -> Non
 
 def _duplicate_warning(expected_q: int) -> str:
     return f"שאלה Q{expected_q} דומה מדי לשאלה קודמת"
+
+
+def batch_retry_hint(attempt: int, detail: object, *, attempts: int, follow: str) -> str:
+    extra = ""
+    if "ללא טקסט" in str(detail):
+        extra = (
+            " Put the question text on the line right after the Q header, before Solution:."
+            " Do not insert a --- line between the header and the question."
+        )
+    return f"Retry ({attempt + 2}/{attempts}): {detail}. {follow}{extra}"
 
 
 def _validate_block_stem(
