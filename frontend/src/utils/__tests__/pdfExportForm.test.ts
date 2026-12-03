@@ -4,7 +4,10 @@ import {
   canExportPdf,
   initialPdfForm,
   overridesFor,
+  paperSetBody,
+  paperSetKind,
   parseDuration,
+  usesPaperSet,
   templateChanged,
   templateFromHeader,
 } from "../pdfExportForm";
@@ -34,6 +37,9 @@ const data = (overrides: ExamPdfHeader["overrides"] = {}): ExamPdfHeader => ({
   defaults,
   overrides,
   logo_url: null,
+  shuffle_questions: true,
+  shuffle_options: false,
+  has_qcm: true,
 });
 
 describe("ouverture du dialogue", () => {
@@ -43,6 +49,10 @@ describe("ouverture du dialogue", () => {
     expect(form.color).toBe(false);
     expect(form.saveTemplate).toBe(true);
     expect(form.header).toEqual(defaults);
+    expect(form.versionCount).toBe(1);
+    expect(form.shuffleQuestions).toBe(true);
+    expect(form.shuffleOptions).toBe(false);
+    expect(form.answerSheet).toBe(true);
   });
 
   it("reprend ce qui a été changé pour cet examen, ignore les champs non changés", () => {
@@ -100,5 +110,33 @@ describe("validation", () => {
     expect(parseDuration("120")).toBe(120);
     expect(parseDuration("-3")).toBeNull();
     expect(parseDuration("1.5")).toBeNull();
+  });
+});
+
+describe("versions et feuille de réponses", () => {
+  it("feuille de réponses ou plusieurs versions : tirage enregistré", () => {
+    const form = initialPdfForm(data());
+    expect(usesPaperSet(form)).toBe(true);
+    expect(usesPaperSet({ ...form, answerSheet: false })).toBe(false);
+    expect(usesPaperSet({ ...form, answerSheet: false, versionCount: 3 })).toBe(true);
+    expect(usesPaperSet({ ...form, includeAnswers: true })).toBe(false);
+  });
+
+  it("une seule version garde l'ordre de l'enseignant", () => {
+    const form = { ...initialPdfForm(data()), shuffleOptions: true };
+    expect(paperSetBody(form)).toMatchObject({ version_count: 1, shuffle_questions: false, shuffle_options: false });
+    expect(paperSetBody({ ...form, versionCount: 4 })).toMatchObject({
+      version_count: 4,
+      shuffle_questions: true,
+      shuffle_options: true,
+      answer_sheet: true,
+      color: false,
+    });
+  });
+
+  it("corrigé demandé : sujets enseignant", () => {
+    const form = initialPdfForm(data());
+    expect(paperSetKind(form)).toBe("students");
+    expect(paperSetKind({ ...form, includeAnswers: true })).toBe("teacher");
   });
 });

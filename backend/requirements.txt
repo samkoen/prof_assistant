@@ -17,3 +17,5 @@ uharfbuzz>=0.37.0
 pypdf>=5.1.0
 # pdf_math.py remplace une fonction interne de ziamath : version figée.
 ziamath==0.13
+# QR code de la feuille de réponses (pur Python).
+segno>=1.6

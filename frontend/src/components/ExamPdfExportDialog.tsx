@@ -9,6 +9,7 @@ import {
   DialogContent,
   DialogTitle,
   FormControlLabel,
+  MenuItem,
   Radio,
   RadioGroup,
   Stack,
@@ -21,9 +22,13 @@ import QuestionImageDisplay from "./QuestionImageDisplay";
 import {
   api,
   ApiError,
+  downloadPaperSet,
   exportExamPdf,
   uploadPdfHeaderLogo,
   type ExamPdfHeader,
+  type PaperSet,
+  type PaperSetFormat,
+  type PaperSetKind,
   type PdfHeaderFields,
   type PdfHeaderTemplate,
   type PdfStudentFields,
@@ -31,8 +36,12 @@ import {
 import {
   canExportPdf,
   initialPdfForm,
+  MAX_VERSIONS,
   overridesFor,
+  paperSetBody,
+  paperSetKind,
   parseDuration,
+  usesPaperSet,
   templateChanged,
   templateFromHeader,
   type PdfExportForm,
@@ -201,7 +210,18 @@ function HeaderFields({
   );
 }
 
-function OptionsFields({ form, setForm }: { form: PdfExportForm; setForm: (patch: Partial<PdfExportForm>) => void }) {
+function OptionsFields({
+  form,
+  hasQcm,
+  paperSets,
+  setForm,
+}: {
+  form: PdfExportForm;
+  hasQcm: boolean;
+  /** Faux pour un élève (sujet personnel) : ni versions ni feuille de réponses. */
+  paperSets: boolean;
+  setForm: (patch: Partial<PdfExportForm>) => void;
+}) {
   const radio = (value: string, label: string) => (
     <FormControlLabel sx={hebrewFormControlLabelSx} value={value} control={<Radio size="small" />} label={label} />
   );
@@ -221,6 +241,67 @@ function OptionsFields({ form, setForm }: { form: PdfExportForm; setForm: (patch
           {radio("color", he.pdfColorColor)}
         </RadioGroup>
       </Box>
+      {paperSets && (
+      <TextField
+        select
+        size="small"
+        label={he.pdfVersions}
+        value={form.versionCount}
+        onChange={(e) => setForm({ versionCount: Number(e.target.value) })}
+        sx={{ maxWidth: 200 }}
+      >
+        {Array.from({ length: MAX_VERSIONS }, (_, i) => i + 1).map((n) => (
+          <MenuItem key={n} value={n}>{n}</MenuItem>
+        ))}
+      </TextField>
+      )}
+      {paperSets && form.versionCount > 1 && (
+        <Box>
+          <Check label={he.pdfShuffleQuestions} checked={form.shuffleQuestions} onChange={(v) => setForm({ shuffleQuestions: v })} />
+          <Check label={he.pdfShuffleOptions} checked={form.shuffleOptions} onChange={(v) => setForm({ shuffleOptions: v })} />
+        </Box>
+      )}
+      {paperSets && hasQcm && !form.includeAnswers && (
+        <Box>
+          <Check label={he.pdfAnswerSheet} checked={form.answerSheet} onChange={(v) => setForm({ answerSheet: v })} />
+          <Typography variant="caption" color="text.secondary" display="block">{he.pdfAnswerSheetHint}</Typography>
+        </Box>
+      )}
+    </Section>
+  );
+}
+
+function PaperSetsList({
+  sets,
+  onDownload,
+  busy,
+}: {
+  sets: PaperSet[];
+  onDownload: (set: PaperSet, kind: PaperSetKind, format?: PaperSetFormat) => void;
+  busy: boolean;
+}) {
+  return (
+    <Section title={he.pdfPaperSets}>
+      {sets.length === 0 && <Typography variant="body2" color="text.secondary">{he.pdfPaperSetsEmpty}</Typography>}
+      {sets.map((set) => (
+        <Box key={set.id} sx={{ borderBottom: "1px solid", borderColor: "divider", pb: 1 }}>
+          <Typography variant="body2">
+            {new Date(set.created_at).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" })}
+            {" · "}
+            {he.pdfPaperSetVersions(set.version_count)}
+            {set.version_count > 1 && ` (${set.versions.map((v) => v.label).join(", ")})`}
+          </Typography>
+          {set.exam_changed && <Alert severity="warning" sx={{ my: 0.5, py: 0 }}>{he.pdfPaperSetChanged}</Alert>}
+          <Stack direction="row" spacing={1} flexWrap="wrap" sx={{ mt: 0.5 }}>
+            <Button size="small" disabled={busy} onClick={() => onDownload(set, "students")}>{he.pdfPaperSetStudents}</Button>
+            {set.version_count > 1 && (
+              <Button size="small" disabled={busy} onClick={() => onDownload(set, "students", "zip")}>{he.pdfPaperSetZip}</Button>
+            )}
+            <Button size="small" disabled={busy} onClick={() => onDownload(set, "answer_key")}>{he.pdfPaperSetKey}</Button>
+            <Button size="small" disabled={busy} onClick={() => onDownload(set, "teacher")}>{he.pdfPaperSetTeacher}</Button>
+          </Stack>
+        </Box>
+      ))}
     </Section>
   );
 }
@@ -231,13 +312,21 @@ export default function ExamPdfExportDialog({ open, examId, examTitle, onClose }
   const [form, setFormState] = useState<PdfExportForm | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [sets, setSets] = useState<PaperSet[] | null>(null);
+
+  const loadSets = () =>
+    api<PaperSet[]>(`/api/exams/${examId}/paper-sets`)
+      .then(setSets)
+      .catch(() => setSets(null)); // élève (sujet personnel) : pas de tirages
 
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
     setData(null);
     setFormState(null);
+    setSets(null);
     setError("");
+    void loadSets();
     api<ExamPdfHeader>(`/api/exams/${examId}/pdf-header`)
       .then((loaded) => {
         if (cancelled) return;
@@ -265,8 +354,28 @@ export default function ExamPdfExportDialog({ open, examId, examTitle, onClose }
         await api("/api/teachers/me/pdf-header", { method: "PUT", body: JSON.stringify(templateFromHeader(form.header)) });
       }
       await api(`/api/exams/${examId}/pdf-header`, { method: "PUT", body: JSON.stringify(overridesFor(form, data.defaults)) });
-      await exportExamPdf(examId, { include_answers: form.includeAnswers, color: form.color, header: form.header }, form.header.title || examTitle);
+      if (usesPaperSet(form) && sets !== null) {
+        const created = await api<PaperSet>(`/api/exams/${examId}/paper-sets`, {
+          method: "POST",
+          body: JSON.stringify(paperSetBody(form)),
+        });
+        await downloadPaperSet(created.id, paperSetKind(form));
+      } else {
+        await exportExamPdf(examId, { include_answers: form.includeAnswers, color: form.color, header: form.header }, form.header.title || examTitle);
+      }
       onClose();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const downloadSet = async (set: PaperSet, kind: PaperSetKind, format: PaperSetFormat = "merged") => {
+    setBusy(true);
+    setError("");
+    try {
+      await downloadPaperSet(set.id, kind, format);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -282,7 +391,7 @@ export default function ExamPdfExportDialog({ open, examId, examTitle, onClose }
         {!form && !error && <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}><Spinner /></Box>}
         {form && data && (
           <Stack spacing={2}>
-            <OptionsFields form={form} setForm={setForm} />
+            <OptionsFields form={form} hasQcm={data.has_qcm} paperSets={sets !== null} setForm={setForm} />
             <HeaderFields
               form={form}
               logoUrl={data.logo_url}
@@ -291,6 +400,7 @@ export default function ExamPdfExportDialog({ open, examId, examTitle, onClose }
               onTemplate={onTemplate}
               onError={setError}
             />
+            {sets !== null && <PaperSetsList sets={sets} busy={busy} onDownload={(set, kind, format) => void downloadSet(set, kind, format)} />}
           </Stack>
         )}
       </DialogContent>
