@@ -39,7 +39,8 @@ If the exam has no parts, write no SECTION block.
 
 Required format:
 - Separate all blocks (EXAM, SECTION, each question) with a --- line only
-- Question header: Q<num> [single|multiple|open] (<points> pt) — one running number for the whole exam, starting at Q1
+- Question header on its own line: Q<num> [single|multiple|open] (<points> pt) — one running number for the whole exam, starting at Q1
+- Question text on the next line (not on the Q line). Never put a --- line between the header and the question text
 - {SOLUTION_RULE}
 - Options: A) B) C) D) E)… — only for single/multiple
 - For open questions: question text only, no A) B) and no correct-answer mark

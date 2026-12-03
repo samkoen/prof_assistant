@@ -20,12 +20,12 @@ def _block_q_num(lines: list[str]) -> int | None:
 
 
 def _solution_span(lines: list[str]) -> tuple[int, int] | None:
-    """(début, fin exclue) de la solution : jusqu'à la première option, sinon la seule ligne."""
+    """(début, fin exclue). La solution va jusqu'aux options : elle n'est jamais l'énoncé."""
     start = next((i for i, line in enumerate(lines) if _SOLUTION_RE.match(line)), None)
     if start is None:
         return None
-    end = next((i for i in range(start + 1, len(lines)) if _OPTION_RE.match(lines[i])), None)
-    return (start, end if end is not None else start + 1)
+    option_at = next((i for i in range(start + 1, len(lines)) if _OPTION_RE.match(lines[i])), None)
+    return (start, option_at if option_at is not None else start + 1)
 
 
 def _strip_block(block: str) -> tuple[str, int | None, str]:

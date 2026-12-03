@@ -96,11 +96,29 @@ function isStandaloneHeader(line: string): boolean {
   return Boolean(headerMatch && (headerMatch[1] || headerMatch[2] || /^Q?\d/i.test(line)));
 }
 
+const LONE_Q_HEADER_RE =
+  /^Q\d+\b(?:\s*\[[^\]]*\])?(?:\s*\([^)]*\))?\s*[:\-–.]?\s*$/i;
+const NEXT_BLOCK_HEADER_RE = /^(?:Q\d+\b|EXAM\b|SECTION\b)/i;
+
+function mergeLoneHeaders(blocks: string[]): string[] {
+  const merged: string[] = [];
+  for (const block of blocks) {
+    const prev = merged[merged.length - 1];
+    if (prev && LONE_Q_HEADER_RE.test(prev) && !NEXT_BLOCK_HEADER_RE.test(block)) {
+      merged[merged.length - 1] = `${prev}\n${block}`;
+      continue;
+    }
+    merged.push(block);
+  }
+  return merged;
+}
+
 function splitBlocks(raw: string): string[] {
-  return raw
+  const parts = raw
     .split(/\n---+\n|^---+\n|\n---+\s*$/m)
     .map((b) => b.trim())
     .filter(Boolean);
+  return mergeLoneHeaders(parts);
 }
 
 export function splitQuestionBlocks(raw: string): string[] {
@@ -340,13 +358,19 @@ function missingOptionsResult(
   return { error: { block: blockIndex, message: "לא נמצאו אפשרויות תשובה" } };
 }
 
+function choiceQuestionText(rawLines: string[], start: number, end: number): string {
+  const slice = rawLines.slice(start, end);
+  if (start === 0 && slice.length > 0) slice[0] = stripLeadingHeader(slice[0]);
+  return trimEdgeBlankLines(slice).join("\n").trim();
+}
+
 function parseChoiceBlock(
   rawLines: string[],
   header: BlockHeader,
   optionStart: number,
   blockIndex: number,
 ): { q?: ParsedQuestion; error?: ParseError } {
-  const text = trimEdgeBlankLines(rawLines.slice(header.rawStart, optionStart)).join("\n").trim();
+  const text = choiceQuestionText(rawLines, header.rawStart, optionStart);
   if (!text) {
     return { error: { block: blockIndex, message: "חסר טקסט לשאלה" } };
   }

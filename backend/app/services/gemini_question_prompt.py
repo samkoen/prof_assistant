@@ -125,8 +125,9 @@ def _format_rules(lang: GeminiSeriesLanguage, *, include_tree: bool) -> str:
         + MATH_FORMAT_RULE
     )
     return f"""Required format:
-- Separate questions with a --- line only
-- Header: Q<num> [single|multiple|open] (1 pt) — global running number
+- Separate questions with a --- line only. Never put a --- line inside a question
+- Header on its own line: Q<num> [single|multiple|open] (1 pt) — global running number
+- Question text on the next line (not on the Q line), then Solution:, then the options
 - {SOLUTION_RULE}
 - {_write_rule(lang)}
 - Options: A) B) C) D) — only for single/multiple

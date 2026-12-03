@@ -84,6 +84,20 @@ Q1 (2 pt)
     expect(result.questions[0].text).toBe("הסבירו מיון מהיר.");
   });
 
+  it("prend le texte écrit sur la ligne Q", () => {
+    const result = parseQcmText(`Q1 [single] (1 pt) מהי בירת ישראל?\nA) תל אביב\nB) * ירושלים\n`);
+    expect(result.errors).toEqual([]);
+    expect(result.questions[0].text).toBe("מהי בירת ישראל?");
+    expect(result.questions[0].options.filter((o) => o.is_correct)).toHaveLength(1);
+  });
+
+  it("rattache le texte séparé du titre par ---", () => {
+    const result = parseQcmText("Q1 [single] (1 pt)\n---\nמהי בירת ישראל?\nA) תל אביב\nB) * ירושלים\n");
+    expect(result.errors).toEqual([]);
+    expect(result.questions).toHaveLength(1);
+    expect(result.questions[0].text).toBe("מהי בירת ישראל?");
+  });
+
   it("refuse une single explicite sans options", () => {
     const result = parseQcmText(`
 Q1 [single]

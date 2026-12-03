@@ -26,6 +26,7 @@ from app.services.gemini_batch_prompt import build_batch_generation_prompt
 from app.services.gemini_exam_structure import extract_structure, structure_after_refine
 from app.services.gemini_qcm_batch import (
     BatchValidationResult,
+    batch_retry_hint,
     merge_accumulated_raw,
     stems_from_accumulated,
     validate_batch_raw,
@@ -140,8 +141,9 @@ async def _generate_batch_raw(
             accumulated_raw=accumulated_raw,
             retry_hint=retry_hint,
         )
-        raw, solutions = strip_solutions(await _call_batch_model(prompt, sources.attachments))
+        raw = ""
         try:
+            raw, solutions = strip_solutions(await _call_batch_model(prompt, sources.attachments))
             result = validate_batch_raw(
                 raw,
                 batch,
@@ -151,11 +153,19 @@ async def _generate_batch_raw(
             return result, solutions
         except HTTPException as exc:
             last_error = exc
+            if raw:
+                logger.warning(
+                    "AI batch rejected: %s | snippet=%s",
+                    exc.detail,
+                    raw[:400].replace("\n", "\\n"),
+                )
             if exc.status_code != 502 or attempt >= MAX_BATCH_RETRIES:
                 raise
-            retry_hint = (
-                f"Retry ({attempt + 2}/{MAX_BATCH_RETRIES + 1}): {exc.detail}. "
-                "Use different wording and examples."
+            retry_hint = batch_retry_hint(
+                attempt,
+                exc.detail,
+                attempts=MAX_BATCH_RETRIES + 1,
+                follow="Use different wording and examples.",
             )
     assert last_error is not None
     raise last_error
