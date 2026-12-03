@@ -96,3 +96,12 @@ def test_hebrew_question_full_of_code_keeps_its_answers_on_the_right():
     assert not exam_pdf._question_is_rtl(q_text, exam_pdf.PdfLayout(lang="fr", rtl=False))
     assert line_html_align_dir("4 11", default_rtl=True, question_text=q_text) == ("right", "ltr")
     assert line_html_align_dir("4 11", default_rtl=False) == ("left", "ltr")
+
+
+def test_bold_or_bulleted_hebrew_line_stays_on_the_right():
+    from app.utils.content_direction import line_html_align_dir
+
+    for line in ("\u200e**חישוב סכום איברי סדרה**", "- מחשבון: אסור.", "1. **נוהל הבחינות**"):
+        assert line_html_align_dir(line, default_rtl=True) == ("right", "rtl"), line
+    assert line_html_align_dir("**Calcul** de la somme", default_rtl=True) == ("left", "ltr")
+    assert line_html_align_dir("a_n = a_{n-1} + 2", default_rtl=True) == ("left", "ltr")

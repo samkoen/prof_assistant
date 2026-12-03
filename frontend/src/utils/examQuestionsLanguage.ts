@@ -40,6 +40,8 @@ export function contentDirForOptionText(optionText: string, questionText: string
 }
 
 const MATH_NEUTRAL = "+-*/=^_{}().,[]";
+/** Début Markdown (puce, numéro, titre, citation, gras) : il ne donne pas le sens de la ligne. */
+const MARKDOWN_LEAD_RE = /^\s*(?:(?:[-*+]|\d+[.)])\s+|#{1,6}\s+|>\s*)?(?:\*\*|__)?/;
 
 export function firstNonEmptyLine(lines: string[]): string {
   return lines.find((l) => l.trim().length > 0) ?? lines[0] ?? "";
@@ -51,7 +53,7 @@ export function contentDirForLine(line: string, questionText?: string): "ltr" | 
   if (questionText && questionTextIsHebrew(questionText) && textIsDigitsOnly(body)) {
     return "rtl";
   }
-  for (const ch of body) {
+  for (const ch of body.replace(MARKDOWN_LEAD_RE, "")) {
     if (HEBREW_RE.test(ch)) return "rtl";
     if (LATIN_RE.test(ch) || /[0-9]/.test(ch) || MATH_NEUTRAL.includes(ch)) return "ltr";
   }

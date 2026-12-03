@@ -12,3 +12,11 @@ describe("contentDirForLine", () => {
     expect(contentDirForLine("הגודל קבוע בעת היצירה")).toBe("rtl");
   });
 });
+
+describe("contentDirForLine — début Markdown", () => {
+  it("suit la première lettre après le gras ou la puce", () => {
+    expect(contentDirForLine("**חישוב סכום איברי סדרה**")).toBe("rtl");
+    expect(contentDirForLine("- מחשבון: אסור.")).toBe("rtl");
+    expect(contentDirForLine("**Calcul** de la somme")).toBe("ltr");
+  });
+});

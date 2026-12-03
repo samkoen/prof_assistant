@@ -8,6 +8,8 @@ _BIDI_MARKS = re.compile(r"[\u200E\u200F]")
 _HEBREW_RE = re.compile(r"[\u0590-\u05FF]")
 _LATIN_RE = re.compile(r"[A-Za-zÀ-ÿĀ-žА-я]")
 _MATH_NEUTRAL = "+-*/=^_{}().,[]"
+# Début Markdown (puce, numéro, titre, citation, gras) : affiché autrement, il ne donne pas le sens.
+_MARKDOWN_LEAD = re.compile(r"^\s*(?:(?:[-*+]|\d+[.)])\s+|#{1,6}\s+|>\s*)?(?:\*\*|__)?")
 _DIGITS_ONLY = re.compile(r"^[\d\u0660-\u0669\s]+$")
 # Même règle que MATH_RE dans frontend/src/utils/latexMarkup.ts.
 _LATEX_MATH = re.compile(
@@ -69,7 +71,7 @@ def content_dir_for_line(line: str, question_text: str | None = None) -> str:
     body = strip_editor_bidi_marks(line)
     if question_text and _text_looks_hebrew(question_text) and text_is_digits_only(body):
         return "rtl"
-    for ch in body:
+    for ch in _MARKDOWN_LEAD.sub("", body, count=1):
         if _HEBREW_RE.match(ch):
             return "rtl"
         if _LATIN_RE.match(ch) or ch.isdigit() or ch in _MATH_NEUTRAL:
